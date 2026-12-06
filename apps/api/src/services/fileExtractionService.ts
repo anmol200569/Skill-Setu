@@ -2,29 +2,48 @@ import pdfParse from 'pdf-parse';
 import mammoth from 'mammoth';
 import AdmZip from 'adm-zip';
 
-export const MAX_FILE_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB (enforced below Vercel 4.5 MB request limit)
+export const MAX_FILE_SIZE_MB = 4;
+export const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024; // 4 MB (fits within Vercel 4.5 MB request body limit)
 
 export const ALLOWED_MIME_TYPES = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'text/plain',
-  'application/octet-stream' // fallback for some browsers uploading txt or pptx
+  'application/octet-stream'
 ];
 
 export const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.pptx', '.txt'];
 
 export function validateFileMetadata(filename: string, mimeType: string, sizeBytes: number): void {
-  if (sizeBytes > MAX_FILE_SIZE_BYTES) {
-    throw new Error(`File size ${(sizeBytes / (1024 * 1024)).toFixed(2)} MB exceeds maximum allowed limit of 4 MB. Please upload a smaller document.`);
+  if (sizeBytes <= 0) {
+    throw new Error('Uploaded file is empty (0 bytes). Please upload a document containing readable study material.');
   }
 
-  const ext = filename.substring(filename.lastIndexOf('.')).toLowerCase();
-  if (ext === '.ppt') {
-    throw new Error('Please save it as .pptx and upload again.');
+  if (sizeBytes > MAX_FILE_SIZE_BYTES) {
+    throw new Error(
+      `File size (${(sizeBytes / (1024 * 1024)).toFixed(2)} MB) exceeds the ${MAX_FILE_SIZE_MB} MB upload limit. Please upload a smaller/compressed file or split your document.`
+    );
   }
+
+  const dotIdx = filename.lastIndexOf('.');
+  const ext = dotIdx !== -1 ? filename.substring(dotIdx).toLowerCase() : '';
+
+  if (ext === '.ppt') {
+    throw new Error(
+      'Legacy binary .ppt files are not supported. Please save or export as .pptx or .pdf and try again.'
+    );
+  }
+
   if (!ALLOWED_EXTENSIONS.includes(ext)) {
-    throw new Error(`Unsupported file format. Please upload a PDF, DOCX, PPTX, or TXT file.`);
+    throw new Error(`Unsupported file extension: ${ext || 'none'}. Allowed formats: PDF, DOCX, PPTX, TXT.`);
+  }
+
+  const normalizedMime = (mimeType || '').split(';')[0].trim().toLowerCase();
+  if (normalizedMime && !ALLOWED_MIME_TYPES.includes(normalizedMime)) {
+    throw new Error(
+      `Unsupported file MIME type "${normalizedMime}". Please upload a valid PDF, DOCX, PPTX, or TXT document.`
+    );
   }
 }
 
@@ -33,65 +52,93 @@ export async function extractTextFromBuffer(
   filename: string,
   _mimeType?: string
 ): Promise<string> {
-  const ext = filename.substring(filename.lastIndexOf('.')).toLowerCase();
+  if (!buffer || buffer.length === 0) {
+    throw new Error('Uploaded file buffer is empty (0 bytes).');
+  }
+
+  const dotIdx = filename.lastIndexOf('.');
+  const ext = dotIdx !== -1 ? filename.substring(dotIdx).toLowerCase() : '';
 
   switch (ext) {
     case '.pdf': {
       try {
-        const data = await pdfParse(buffer);
-        const text = data.text ? data.text.trim() : '';
-        if (!text || text.length < 10) {
-          throw new Error('No readable text found in document. If this is a scanned PDF or image, please provide a text-based document or paste the text directly.');
+        // Convert to a standalone Uint8Array (byteOffset === 0) for pdf.js compatibility across test/runtime realms
+        const safePdfBytes = Uint8Array.from(buffer);
+        const data = await pdfParse(safePdfBytes as unknown as Buffer);
+        const extracted = (data.text || '').trim();
+        if (!extracted) {
+          throw new Error(
+            'No readable text found in this PDF. If it is a scanned image PDF, please paste notes or export searchable text.'
+          );
         }
-        return text;
+        return extracted;
       } catch (err: any) {
-        if (err.message?.includes('No readable text') || err.message?.includes('scanned')) {
-          throw err;
-        }
-        // Log real error server-side only
-        console.error('[PDF Extraction Server Error]:', err);
-        throw new Error('No readable text found in document. If this is a scanned PDF or image, please provide a text-based document or paste the text directly.');
+        if (err.message?.includes('No readable text')) throw err;
+        throw new Error(`Failed to read PDF file: ${err?.message || 'corrupt or encrypted document'}`, {
+          cause: err
+        });
       }
     }
 
     case '.docx': {
-      const result = await mammoth.extractRawText({ buffer });
-      return result.value.trim();
+      try {
+        const result = await mammoth.extractRawText({ buffer });
+        const extracted = (result.value || '').trim();
+        if (!extracted) {
+          throw new Error('No readable text content was found in this DOCX document.');
+        }
+        return extracted;
+      } catch (err: any) {
+        if (err.message?.includes('No readable text')) throw err;
+        throw new Error(`Failed to read DOCX document: ${err?.message || 'corrupt or encrypted file'}`, {
+          cause: err
+        });
+      }
     }
 
     case '.pptx': {
-      // PPTX files are zip archives containing xml files under ppt/slides/
+      let slideTexts: string[];
       try {
         const zip = new AdmZip(buffer);
         const zipEntries = zip.getEntries();
-        const slideTexts: string[] = [];
+        slideTexts = [];
 
         for (const entry of zipEntries) {
           if (entry.entryName.startsWith('ppt/slides/slide') && entry.entryName.endsWith('.xml')) {
             const xmlContent = entry.getData().toString('utf8');
-            // Extract text inside XML tags
             const textOnly = xmlContent.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
             if (textOnly) {
               slideTexts.push(textOnly);
             }
           }
         }
-
-        if (slideTexts.length > 0) {
-          return slideTexts.join('\n\n');
-        }
       } catch (err: any) {
-        console.warn('PPTX zip parsing warning:', err.message);
+        throw new Error(`Failed to read PPTX presentation archive: ${err?.message || 'corrupt or encrypted file'}`, {
+          cause: err
+        });
       }
-      return 'Presentation content successfully extracted.';
+
+      if (slideTexts.length === 0) {
+        throw new Error(
+          'No readable text slides were found in this PPTX file. If slides contain only images, please paste notes or export a searchable PDF.'
+        );
+      }
+
+      return slideTexts.join('\n\n');
     }
 
     case '.txt': {
       return buffer.toString('utf8').trim();
     }
 
+    case '.ppt': {
+      throw new Error(
+        'Legacy binary .ppt files are not supported. Please save or export as .pptx or .pdf and try again.'
+      );
+    }
+
     default:
-      throw new Error(`Unsupported file type: ${ext}`);
+      throw new Error(`Unsupported file type: ${ext || 'unknown'}`);
   }
 }
 
@@ -110,7 +157,6 @@ export function chunkText(text: string, maxChunkLength: number = 4000, overlap: 
     let endIndex = startIndex + maxChunkLength;
 
     if (endIndex < text.length) {
-      // Find nearest paragraph or sentence boundary
       const lastBreak = text.lastIndexOf('\n\n', endIndex);
       if (lastBreak > startIndex + maxChunkLength / 2) {
         endIndex = lastBreak;

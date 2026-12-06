@@ -13,74 +13,29 @@ export async function getDomains(_req: Request, res: Response): Promise<void> {
   res.json(domains);
 }
 
-export async function getCompetencyStats(_req: Request, res: Response): Promise<void> {
-  try {
-    const domains = await prisma.domain.findMany({
-      include: {
-        skills: {
-          include: {
-            _count: {
-              select: {
-                assessmentQuestions: {
-                  where: {
-                    NOT: {
-                      questionText: {
-                        startsWith: '[INACTIVE]'
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      orderBy: { name: 'asc' }
-    });
-
-    let totalSkills = 0;
-    let totalQuestions = 0;
-
-    const domainStats = domains.map((domain) => {
-      const skillsCount = domain.skills.length;
-      const questionsCount = domain.skills.reduce(
-        (sum, s) => sum + s._count.assessmentQuestions,
-        0
-      );
-      totalSkills += skillsCount;
-      totalQuestions += questionsCount;
-
-      return {
-        id: domain.id,
-        code: domain.code,
-        name: domain.name,
-        description: domain.description,
-        icon: domain.icon,
-        skillsCount,
-        questionsCount
-      };
-    });
-
-    res.json({
-      totalDomains: domains.length,
-      totalSkills,
-      totalQuestions,
-      domains: domainStats
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: 'InternalServerError', message: 'Failed to compute competency stats' });
-  }
-}
-
 export async function getSkills(_req: Request, res: Response): Promise<void> {
   const skills = await prisma.skill.findMany({
     include: {
-      domain: true
+      domain: true,
+      _count: {
+        select: { assessmentQuestions: true }
+      }
     },
     orderBy: { name: 'asc' }
   });
 
-  res.json(skills);
+  res.json(
+    skills.map((s) => ({
+      id: s.id,
+      domainId: s.domainId,
+      code: s.code,
+      name: s.name,
+      description: s.description,
+      category: s.category,
+      domain: s.domain,
+      questionCount: s._count.assessmentQuestions
+    }))
+  );
 }
 
 export async function getRoles(_req: Request, res: Response): Promise<void> {
@@ -220,21 +175,21 @@ export async function createRole(req: Request, res: Response): Promise<void> {
 
 export async function updateRole(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const { code, title, description, industryDemand, skills } = req.body;
+  const validated = createRoleSchema.partial().parse(req.body);
 
-  const role = await prisma.role.update({
+  await prisma.role.update({
     where: { id },
     data: {
-      ...(code ? { code } : {}),
-      ...(title ? { title } : {}),
-      ...(description ? { description } : {}),
-      ...(industryDemand ? { industryDemand } : {})
+      ...(validated.code ? { code: validated.code } : {}),
+      ...(validated.title ? { title: validated.title } : {}),
+      ...(validated.description ? { description: validated.description } : {}),
+      ...(validated.industryDemand ? { industryDemand: validated.industryDemand } : {})
     }
   });
 
-  if (skills && Array.isArray(skills)) {
+  if (validated.skills && Array.isArray(validated.skills)) {
     await prisma.roleSkillRequirement.deleteMany({ where: { roleId: id } });
-    for (const s of skills) {
+    for (const s of validated.skills) {
       await prisma.roleSkillRequirement.create({
         data: {
           roleId: id,
@@ -247,7 +202,18 @@ export async function updateRole(req: Request, res: Response): Promise<void> {
     }
   }
 
-  res.json({ message: 'Role updated successfully', role });
+  const updatedRole = await prisma.role.findUnique({
+    where: { id },
+    include: {
+      skillsRequired: {
+        include: {
+          skill: { include: { domain: true } }
+        }
+      }
+    }
+  });
+
+  res.json({ message: 'Role updated successfully', role: updatedRole });
 }
 
 export async function deleteRole(req: Request, res: Response): Promise<void> {

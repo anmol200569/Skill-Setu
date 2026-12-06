@@ -3,9 +3,10 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { formatAuthError, isSupabaseConfigured } from '../lib/supabase';
+import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../lib/usePageMeta';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Eye, EyeOff, AlertCircle, ArrowLeft } from 'lucide-react';
@@ -22,16 +23,28 @@ const loginSchema = z.object({
 type LoginFormValues = z.infer<typeof loginSchema>;
 
 export function LoginPage() {
-  const { t } = useTranslation();
   const { signInWithEmail, signInWithGoogle } = useAuth();
-  const [showPassword, setShowPassword] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
-
+  const { t } = useTranslation();
   const navigate = useNavigate();
+
+  usePageMeta(
+    t('auth.loginPageTitle', 'Log In — Skill Setu'),
+    t('auth.loginSubtitle', 'Sign in to access your skill diagnostics and personalized path.')
+  );
   const location = useLocation();
   const from = (location.state as any)?.from?.pathname || '/dashboard';
+
+  const [showPassword, setShowPassword] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(() => {
+    const searchParams = new URLSearchParams(location.search);
+    const errorParam =
+      searchParams.get('error_description') ||
+      searchParams.get('error') ||
+      searchParams.get('message');
+    return errorParam ? decodeURIComponent(errorParam.replace(/\+/g, ' ')) : null;
+  });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
 
   const {
     register,
@@ -46,18 +59,6 @@ export function LoginPage() {
       password: ''
     }
   });
-
-  // Extract any OAuth or redirect error from URL parameters
-  useEffect(() => {
-    const searchParams = new URLSearchParams(location.search);
-    const errorParam =
-      searchParams.get('error_description') ||
-      searchParams.get('error') ||
-      searchParams.get('message');
-    if (errorParam) {
-      setAuthError(decodeURIComponent(errorParam.replace(/\+/g, ' ')));
-    }
-  }, [location.search]);
 
   // Reset loading state when navigating back via browser bfcache
   useEffect(() => {
@@ -93,7 +94,7 @@ export function LoginPage() {
     // Guard timeout to prevent permanent button spinning if navigation is blocked
     const guardTimeout = setTimeout(() => {
       setIsGoogleSubmitting(false);
-      setAuthError(t('auth.login.timeout'));
+      setAuthError('Google sign-in request timed out. Please try again.');
     }, 12000);
 
     try {
@@ -110,16 +111,16 @@ export function LoginPage() {
     <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <div className="flex justify-center">
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <img src="/logo.svg" alt="Skill Setu" className="w-10 h-10 rounded-xl shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform" />
-            <span className="font-sans text-2xl font-extrabold tracking-tight text-foreground">Skill<span className="text-blue-600">Setu</span></span>
+          <Link to="/" className="flex items-center gap-2">
+            <img src="/logo.svg" alt="Skill Setu" className="w-10 h-10 rounded-lg shadow-sm" />
+            <span className="font-serif text-2xl font-bold tracking-tight text-foreground">Skill Setu</span>
           </Link>
         </div>
-        <h2 className="mt-6 text-center text-3xl font-extrabold tracking-tight text-foreground">
-          {t('auth.login.title')}
+        <h2 className="mt-6 text-center text-3xl font-serif font-bold text-foreground">
+          {t('auth.loginHeading', 'Welcome back to Skill Setu')}
         </h2>
         <p className="mt-2 text-center text-sm text-muted-foreground">
-          {t('auth.login.subtitle')}
+          {t('auth.loginSubtitle', 'Sign in to access your skill diagnostics and personalized path')}
         </p>
       </div>
 
@@ -148,8 +149,8 @@ export function LoginPage() {
             <Input
               id="email"
               type="email"
-              label={t('auth.login.emailLabel')}
-              placeholder={t('auth.login.emailPlaceholder')}
+              label={t('auth.emailLabel', 'Email Address')}
+              placeholder="name@example.com"
               autoComplete="email"
               error={errors.email?.message}
               {...register('email')}
@@ -158,29 +159,29 @@ export function LoginPage() {
             <Input
               id="password"
               type={showPassword ? 'text' : 'password'}
-              label={t('auth.login.passwordLabel')}
-              placeholder={t('auth.login.passwordPlaceholder')}
+              label={t('auth.passwordLabel', 'Password')}
+              placeholder="Enter your password"
               autoComplete="current-password"
               error={errors.password?.message}
-              {...register('password')}
-              rightElement={
+              rightSlot={
                 <button
                   type="button"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                   onClick={() => setShowPassword(!showPassword)}
-                  className="text-muted-foreground hover:text-foreground p-1 rounded focus:outline-none focus:ring-1 focus:ring-blue-600 flex items-center justify-center"
+                  className="text-muted-foreground hover:text-foreground p-1 rounded focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               }
+              {...register('password')}
             />
 
             <div className="flex items-center justify-between pt-1">
               <Link
                 to="/forgot-password"
-                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                className="text-xs font-semibold text-[#C2410C] dark:text-orange-400 hover:underline"
               >
-                {t('auth.login.forgotPassword')}
+                {t('auth.forgotPassword', 'Forgot your password?')}
               </Link>
             </div>
 
@@ -190,7 +191,7 @@ export function LoginPage() {
               isLoading={isSubmitting}
               disabled={isSubmitting || isGoogleSubmitting}
             >
-              {t('auth.login.submit')}
+              {t('auth.signInBtn', 'Sign In')}
             </Button>
           </form>
 
@@ -200,7 +201,7 @@ export function LoginPage() {
                 <div className="w-full border-t border-border" />
               </div>
               <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-card px-2 text-muted-foreground">{t('auth.login.orContinueWith')}</span>
+                <span className="bg-card px-2 text-muted-foreground">{t('auth.orDivider', 'Or continue with')}</span>
               </div>
             </div>
 
@@ -230,15 +231,15 @@ export function LoginPage() {
                     d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                   />
                 </svg>
-                <span>{t('auth.login.google')}</span>
+                <span>{t('auth.continueWithGoogle', 'Continue with Google')}</span>
               </Button>
             </div>
           </div>
 
           <div className="mt-6 text-center text-xs text-muted-foreground">
-            {t('auth.login.noAccount')}{' '}
-            <Link to="/signup" className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
-              {t('auth.login.createAccount')}
+            {t('auth.noAccount', "Don't have an account?")}{' '}
+            <Link to="/signup" className="font-semibold text-[#C2410C] dark:text-orange-400 hover:underline">
+              {t('auth.createAccountBtn', 'Create an account')}
             </Link>
           </div>
         </div>
@@ -246,7 +247,7 @@ export function LoginPage() {
         <div className="mt-6 text-center">
           <Link to="/" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
             <ArrowLeft className="w-3.5 h-3.5" />
-            {t('auth.login.backHome')}
+            {t('auth.backHome', 'Back to homepage')}
           </Link>
         </div>
       </div>

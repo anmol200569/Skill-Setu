@@ -1,34 +1,34 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
-import { Button } from '../../components/ui/Button';
+import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../../lib/usePageMeta';
+import { Button, buttonVariants } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
 import { Modal } from '../../components/ui/Modal';
 import {
-  Target,
   Award,
   Clock,
   CheckCircle2,
   AlertCircle,
-  HelpCircle,
-  ArrowRight,
   Loader2,
-  BookOpen,
-  ArrowLeft,
-  XCircle
+  RefreshCw,
+  HelpCircle,
+  TrendingUp,
+  TrendingDown,
+  ArrowRight
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { stripInactivePrefix } from '@skill-setu/shared';
 
 interface Skill {
   id: string;
-  code?: string;
+  code: string;
   name: string;
   category: string;
   description: string;
   domain?: { name: string };
+  questionCount?: number;
 }
 
 interface Question {
@@ -38,147 +38,127 @@ interface Question {
   type: string;
   difficulty: string;
   options: { id: string; text: string }[];
-  explanation: string;
 }
 
 export function AssessmentsPage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  // Support both ?skill=<id> and ?skillId=<id>, plus returnTo
-  const skillParam = searchParams.get('skill') || searchParams.get('skillId');
-  const returnToParam = searchParams.get('returnTo');
-  const startBaselineParam = searchParams.get('startBaseline') === 'true';
-  const roleParam = searchParams.get('role');
+  usePageMeta(
+    t('assessment.pageTitle', 'Diagnostic Assessments — Skill Setu'),
+    t('assessment.subtitle', 'Take targeted diagnostic assessments to verify skill proficiency.')
+  );
+  const requestedSkillId = searchParams.get('skillId');
+  const handledQuerySkillRef = useRef<string | null>(null);
 
   const [skills, setSkills] = useState<Skill[]>([]);
-  const [targetRoleTitle, setTargetRoleTitle] = useState<string | null>(null);
   const [userSkills, setUserSkills] = useState<any[]>([]);
   const [selectedDomain, setSelectedDomain] = useState<string>('all');
   const [history, setHistory] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [deepLinkError, setDeepLinkError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
-  // Baseline prompt state (Task D1)
-  const [isBaselinePromptVisible, setIsBaselinePromptVisible] = useState(false);
-  const [preselectedSkill, setPreselectedSkill] = useState<Skill | null>(null);
-
-  // Active Assessment State
+  // Active Assessment State (Adaptive Flow)
   const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [isAdaptiveMode, setIsAdaptiveMode] = useState(false);
+  const [questionSource, setQuestionSource] = useState<'llm' | 'seeded_bank'>('seeded_bank');
+  const [totalAdaptiveTarget, setTotalAdaptiveTarget] = useState(5);
+  const [currentDifficulty, setCurrentDifficulty] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate');
+  const [adaptationNotice, setAdaptationNotice] = useState<{
+    direction: 'up' | 'down';
+    wasCorrect: boolean;
+    nextDifficulty: string;
+    explanation: string;
+  } | null>(null);
+  const [isAdvancingAdaptive, setIsAdvancingAdaptive] = useState(false);
   const [isLoadingQuestions, setIsLoadingQuestions] = useState(false);
+  const [questionsError, setQuestionsError] = useState<string | null>(null);
   const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string[]>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [assessmentResult, setAssessmentResult] = useState<any | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
-  const startAssessment = async (skill: Skill) => {
+  const startAssessment = useCallback(async (skill: Skill) => {
     setActiveSkill(skill);
+    setQuestions([]);
+    setQuestionsError(null);
+    setSubmitError(null);
+    setAdaptationNotice(null);
     setCurrentQuestionIdx(0);
     setSelectedAnswers({});
     setAssessmentResult(null);
-    setQuestions([]);
     setIsLoadingQuestions(true);
     setIsModalOpen(true);
 
     try {
-      const q = await apiClient<Question[]>(`/assessment/questions/${skill.id}`);
-      setQuestions(q || []);
+      const res = await apiClient<any>(`/assessment/questions/${skill.id}?mode=adaptive`);
+      if (Array.isArray(res)) {
+        setIsAdaptiveMode(false);
+        setQuestionSource('seeded_bank');
+        setQuestions(res);
+        setCurrentDifficulty((res[0]?.difficulty as any) || 'intermediate');
+      } else if (res?.initialQuestion) {
+        setIsAdaptiveMode(true);
+        setQuestionSource(res.source || 'seeded_bank');
+        setCurrentDifficulty(res.initialDifficulty || 'intermediate');
+        setTotalAdaptiveTarget(Math.min(5, Math.max(1, res.totalAvailable || 5)));
+        setQuestions([res.initialQuestion]);
+      } else {
+        setIsAdaptiveMode(false);
+        setQuestions(res?.questions || []);
+      }
     } catch (err: any) {
-      console.warn('Could not load questions for skill:', skill.id, err);
-      setQuestions([]);
+      setQuestionsError(err.message || 'Failed to load diagnostic questions for this skill.');
     } finally {
       setIsLoadingQuestions(false);
     }
-  };
+  }, []);
+
+  const loadAssessmentData = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setPageError(null);
+    }
+    try {
+      const [skillsData, profileData, historyData] = await Promise.all([
+        apiClient<Skill[]>('/competency/skills'),
+        apiClient<any>('/profile'),
+        apiClient<any[]>('/assessment/history')
+      ]);
+      const loadedSkills = skillsData || [];
+      setSkills(loadedSkills);
+      setUserSkills(profileData?.userSkills || []);
+      setHistory(historyData || []);
+
+      if (requestedSkillId && handledQuerySkillRef.current !== requestedSkillId) {
+        const match = loadedSkills.find((s) => s.id === requestedSkillId || s.code === requestedSkillId);
+        if (match) {
+          handledQuerySkillRef.current = requestedSkillId;
+          if (match.domain?.name) {
+            setSelectedDomain(match.domain.name);
+          }
+          if (match.questionCount === undefined || match.questionCount > 0) {
+            void startAssessment(match);
+          }
+          setSearchParams({}, { replace: true });
+        }
+      }
+    } catch (err: any) {
+      setPageError(err.message || 'Unable to load diagnostic assessments.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [requestedSkillId, setSearchParams, startAssessment]);
 
   useEffect(() => {
-    let isCancelled = false;
-
-    Promise.all([
-      apiClient<Skill[]>('/competency/skills'),
-      apiClient<any>('/profile'),
-      apiClient<any[]>('/assessment/history'),
-      apiClient<any[]>('/competency/roles')
-    ])
-      .then(([skillsData, profileData, historyData, rolesData]) => {
-        if (isCancelled) return;
-
-        const allSkills: Skill[] = skillsData || [];
-        const allRoles: any[] = rolesData || [];
-        setUserSkills(profileData?.userSkills || []);
-        setHistory(historyData || []);
-
-        // Resolve target role
-        const targetRoleId = profileData?.targetRoleId || profileData?.targetRole?.id;
-        const matchedRole = allRoles.find(
-          (r) =>
-            r.id === targetRoleId ||
-            r.code === targetRoleId ||
-            (roleParam && (r.id === roleParam || r.code === roleParam))
-        );
-
-        let roleSkills: Skill[] = allSkills;
-        if (matchedRole) {
-          setTargetRoleTitle(matchedRole.title);
-          if (matchedRole.skillsRequired && matchedRole.skillsRequired.length > 0) {
-            const reqSkillIds = new Set(
-              matchedRole.skillsRequired.map((sr: any) => sr.skillId || sr.skill?.id)
-            );
-            roleSkills = allSkills.filter((s) => reqSkillIds.has(s.id));
-          }
-        } else if (profileData?.targetRoleName) {
-          setTargetRoleTitle(profileData.targetRoleName);
-        }
-
-        setSkills(roleSkills);
-
-        // 1. Direct diagnostic deep-link: if ?skill=<id> or ?skillId=<id> passed
-        if (skillParam && skillParam.trim()) {
-          const trimmed = skillParam.trim();
-          const targetSkill = allSkills.find(
-            (s) =>
-              s.id === trimmed ||
-              (s.code && s.code.toLowerCase() === trimmed.toLowerCase()) ||
-              s.name.toLowerCase() === trimmed.toLowerCase()
-          );
-
-          if (targetSkill) {
-            // Directly start diagnostic with no list step
-            startAssessment(targetSkill);
-          } else {
-            setDeepLinkError(
-              `The requested diagnostic skill ("${trimmed}") was not found. Please select an assessment from your target role requirements below.`
-            );
-          }
-        } else if (startBaselineParam) {
-          // If startBaselineParam without specific skill, preselect the first required skill
-          const firstSkill = roleSkills[0] || allSkills[0];
-          if (firstSkill) {
-            setPreselectedSkill(firstSkill);
-            setIsBaselinePromptVisible(true);
-          }
-        }
-      })
-      .catch((err) => {
-        if (!isCancelled) {
-          console.warn('Could not load assessments:', err);
-        }
-      })
-      .finally(() => {
-        if (!isCancelled) {
-          setIsLoading(false);
-        }
-      });
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [skillParam, startBaselineParam, roleParam]);
+    Promise.resolve().then(() => loadAssessmentData(false));
+  }, [loadAssessmentData]);
 
   const toggleOption = (questionId: string, optionId: string, type: string) => {
+    setSubmitError(null);
     if (type === 'multi_mcq') {
       const current = selectedAnswers[questionId] || [];
       const updated = current.includes(optionId)
@@ -190,17 +170,25 @@ export function AssessmentsPage() {
     }
   };
 
-  const submitTest = async () => {
+  const submitTest = async (explicitAnswers?: Record<string, string[]>) => {
     if (!activeSkill) return;
-    setIsSubmitting(true);
-
+    const answersMap = explicitAnswers || selectedAnswers;
     const answersPayload = questions.map((q) => ({
       questionId: q.id,
-      selectedOptions: selectedAnswers[q.id] || []
+      selectedOptions: answersMap[q.id] || []
     }));
 
+    const hasAnySelection = answersPayload.some((a) => a.selectedOptions.length > 0);
+    if (!hasAnySelection) {
+      setSubmitError('Please select an answer for at least one question before submitting.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setSubmitError(null);
+
     try {
-      const result = await apiClient<any>('/assessment/submit', {
+      const result = await apiClient('/assessment/submit', {
         method: 'POST',
         body: JSON.stringify({
           skillId: activeSkill.id,
@@ -211,31 +199,67 @@ export function AssessmentsPage() {
       setAssessmentResult(result);
       confetti({ particleCount: 80, spread: 60 });
 
-      // Invalidate and refresh local state
-      apiClient<any[]>('/assessment/history').then((data) => setHistory(data || []));
-      apiClient<any>('/profile').then((data) => setUserSkills(data?.userSkills || []));
-
-      // Broadcast completion event for other open components/pages
-      window.dispatchEvent(
-        new CustomEvent('skill_setu_diagnostic_completed', {
-          detail: {
-            skillId: activeSkill.id,
-            assessedLevel: result.assessedLevel,
-            scorePercentage: result.scorePercentage
-          }
-        })
-      );
+      const [historyData, profileData] = await Promise.all([
+        apiClient<any[]>('/assessment/history'),
+        apiClient<any>('/profile')
+      ]);
+      setHistory(historyData || []);
+      setUserSkills(profileData?.userSkills || []);
     } catch (err: any) {
-      console.error('Submission failed:', err);
+      setSubmitError(err.message || 'Failed to submit assessment. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleModalClose = () => {
-    setIsModalOpen(false);
-    if (returnToParam && returnToParam.startsWith('/')) {
-      navigate(returnToParam);
+  const handleAdaptiveAdvance = async () => {
+    if (!activeSkill) return;
+    const currentQ = questions[currentQuestionIdx];
+    if (!currentQ) return;
+
+    const currentSelections = selectedAnswers[currentQ.id] || [];
+    if (currentSelections.length === 0) {
+      setSubmitError('Please select an answer before proceeding.');
+      return;
+    }
+
+    if (questions.length >= totalAdaptiveTarget) {
+      await submitTest();
+      return;
+    }
+
+    setIsAdvancingAdaptive(true);
+    setSubmitError(null);
+    try {
+      const nextStep = await apiClient<any>('/assessment/adaptive/next', {
+        method: 'POST',
+        body: JSON.stringify({
+          skillId: activeSkill.id,
+          questionId: currentQ.id,
+          selectedOptions: currentSelections,
+          currentDifficulty,
+          seenQuestionIds: questions.map((q) => q.id)
+        })
+      });
+
+      setCurrentDifficulty(nextStep.nextDifficulty || currentDifficulty);
+      setAdaptationNotice({
+        direction: nextStep.direction === 'up' ? 'up' : 'down',
+        wasCorrect: Boolean(nextStep.isCorrect),
+        nextDifficulty: nextStep.nextDifficulty || currentDifficulty,
+        explanation: nextStep.explanation || ''
+      });
+
+      if (nextStep.nextQuestion) {
+        setQuestions((prev) => [...prev, nextStep.nextQuestion]);
+        setCurrentQuestionIdx((prev) => prev + 1);
+      } else {
+        await submitTest();
+      }
+    } catch (err: any) {
+      setSubmitError(err.message || 'Could not load next adaptive question.');
+    } finally {
+      setIsAdvancingAdaptive(false);
     }
   };
 
@@ -247,220 +271,142 @@ export function AssessmentsPage() {
 
   return (
     <div className="space-y-8">
-      {/* Return to origin banner if deep linked */}
-      {returnToParam && (
-        <div className="flex items-center gap-2">
-          <Link
-            to={returnToParam}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Return to previous page</span>
-          </Link>
-        </div>
-      )}
-
       {/* Header */}
       <div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-blue-600">
-            Practical Competency Verification
-          </span>
-          {targetRoleTitle && (
-            <Badge variant="blue" className="text-[11px] font-semibold">
-              Target Role: {targetRoleTitle}
-            </Badge>
-          )}
-        </div>
-        <h1 className="text-3xl font-bold text-foreground mt-1 tracking-tight">
-          Diagnostic Assessments
+        <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C] dark:text-orange-400">
+          {t('assessment.eyebrow', 'Practical Competency Verification')}
+        </span>
+        <h1 className="text-3xl font-serif font-bold text-foreground mt-1">
+          {t('assessment.title', 'Diagnostic Assessments')}
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          {targetRoleTitle
-            ? `Targeted multiple-choice evaluations calibrated for ${targetRoleTitle} competencies (Level 1.0 to 5.0 scale).`
-            : 'Take targeted question sets to establish verified proficiency scores (1 to 5 scale).'}
+          {t('assessment.subtitle')}
         </p>
       </div>
 
-      {/* Invalid Deep Link Skill Message */}
-      {deepLinkError && (
-        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300 flex items-start justify-between gap-3 text-xs leading-relaxed animate-in fade-in">
-          <div className="flex items-start gap-2.5">
-            <XCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
-            <span>{deepLinkError}</span>
-          </div>
-          <button
-            onClick={() => setDeepLinkError(null)}
-            className="text-muted-foreground hover:text-foreground text-xs font-semibold"
-          >
-            Dismiss
-          </button>
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 animate-pulse">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="h-44 rounded-xl bg-card border border-border" />
+          ))}
         </div>
-      )}
-
-      {/* D1: Start your baseline prompt */}
-      {isBaselinePromptVisible && (
-        <div className="p-5 rounded-2xl bg-gradient-to-r from-blue-600/10 via-blue-500/5 to-transparent border border-blue-200 dark:border-blue-900/40 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-in fade-in">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse" />
-              <h3 className="font-bold text-base sm:text-lg text-foreground">
-                Start your baseline assessment
-              </h3>
-            </div>
+      ) : pageError ? (
+        <Card>
+          <CardContent className="py-12 text-center space-y-3">
+            <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
+            <h3 className="font-serif text-lg font-bold text-foreground">Failed to Load Assessments</h3>
+            <p className="text-xs text-muted-foreground max-w-md mx-auto">{pageError}</p>
+            <Button size="sm" variant="outline" onClick={() => loadAssessmentData(true)}>
+              <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+              {t('common.retry', 'Try Again')}
+            </Button>
+          </CardContent>
+        </Card>
+      ) : skills.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center space-y-3">
+            <HelpCircle className="w-10 h-10 text-muted-foreground mx-auto" />
+            <h3 className="font-serif text-lg font-bold text-foreground">
+              {t('assessment.emptyTitle', 'No Skills Available')}
+            </h3>
             <p className="text-xs text-muted-foreground">
-              Welcome to Skill Setu! Take a 5-minute diagnostic for{' '}
-              <strong className="text-foreground">
-                {preselectedSkill?.name || 'your first required skill'}
-              </strong>{' '}
-              to calculate your verified baseline readiness.
+              {t('assessment.emptyDesc', 'Skills will appear here once the competency framework is populated.')}
             </p>
-          </div>
-          <div className="flex items-center gap-2.5 flex-shrink-0">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate('/dashboard')}
-              className="text-xs"
-            >
-              Skip to Dashboard
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => preselectedSkill && startAssessment(preselectedSkill)}
-              className="text-xs font-semibold shadow-md"
-            >
-              Start Baseline Now
-              <ArrowRight className="w-3.5 h-3.5 ml-1" />
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Domain Filter Pills */}
-      {domains.length > 1 && (
-        <div className="flex flex-wrap gap-2 pt-2">
-          <button
-            onClick={() => setSelectedDomain('all')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-              selectedDomain === 'all'
-                ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20'
-                : 'bg-secondary text-secondary-foreground hover:bg-muted'
-            }`}
-          >
-            All Competencies ({skills.length})
-          </button>
-          {domains.map((dom) => (
+            <div className="pt-2">
+              <Link to="/courses" className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+                {t('courses.backToCatalogue', 'Browse Courses')}
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <>
+          {/* Domain Filter Pills */}
+          <div className="flex flex-wrap gap-2 pt-2">
             <button
-              key={dom}
-              onClick={() => setSelectedDomain(dom as string)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-                selectedDomain === dom
-                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20'
+              type="button"
+              onClick={() => setSelectedDomain('all')}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                selectedDomain === 'all'
+                  ? 'bg-[#C2410C] text-white'
                   : 'bg-secondary text-secondary-foreground hover:bg-muted'
               }`}
             >
-              {dom}
+              All Domains ({skills.length})
             </button>
-          ))}
-        </div>
-      )}
-
-      {/* Skills Grid */}
-      {isLoading ? (
-        <div className="py-20 text-center text-sm text-muted-foreground">
-          <Loader2 className="w-6 h-6 animate-spin mx-auto text-blue-600 mb-2" />
-          <span>Loading diagnostic assessments...</span>
-        </div>
-      ) : skills.length === 0 ? (
-        <Card className="p-12 text-center text-muted-foreground rounded-2xl">
-          <Target className="w-10 h-10 mx-auto mb-3 text-muted-foreground/40" />
-          <p className="font-semibold text-foreground text-base">
-            No diagnostic assessments found
-          </p>
-          <p className="text-xs mt-1">
-            {targetRoleTitle
-              ? `No assessments mapped to the role "${targetRoleTitle}".`
-              : 'Please select a target role in your profile to view role-specific diagnostics.'}
-          </p>
-        </Card>
-      ) : filteredSkills.length === 0 ? (
-        <Card className="p-12 text-center text-muted-foreground rounded-2xl">
-          <p className="font-semibold text-foreground text-sm">
-            No assessments found for this filter.
-          </p>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setSelectedDomain('all')}
-            className="mt-3 text-xs rounded-xl"
-          >
-            View All Skills
-          </Button>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredSkills.map((skill) => {
-            const userSkill = userSkills.find((us) => us.skillId === skill.id);
-            const hasVerified =
-              userSkill?.verifiedScore !== null && userSkill?.verifiedScore !== undefined;
-
-            return (
-              <Card
-                key={skill.id}
-                className="flex flex-col justify-between hover:border-blue-500/50 hover:shadow-md transition-all rounded-2xl"
+            {domains.map((dom) => (
+              <button
+                type="button"
+                key={dom}
+                onClick={() => setSelectedDomain(dom as string)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                  selectedDomain === dom
+                    ? 'bg-[#C2410C] text-white'
+                    : 'bg-secondary text-secondary-foreground hover:bg-muted'
+                }`}
               >
-                <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <Badge variant="outline" className="text-[10px]">
-                      {skill.domain?.name || skill.category}
-                    </Badge>
-                    {hasVerified ? (
-                      <Badge variant="success">Verified {userSkill.verifiedScore}/5</Badge>
-                    ) : (
-                      <Badge variant="neutral">Not assessed</Badge>
-                    )}
-                  </div>
-                  <CardTitle className="text-base font-sans font-bold">{skill.name}</CardTitle>
-                  <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
-                    {skill.description}
-                  </p>
-                </CardHeader>
+                {dom}
+              </button>
+            ))}
+          </div>
 
-                <CardContent className="pt-0 border-t border-border mt-3 flex items-center justify-between pt-3">
-                  <div className="text-xs text-muted-foreground">
-                    {hasVerified ? (
-                      <>
-                        Effective:{' '}
-                        <strong className="text-foreground">
-                          {userSkill?.effectiveScore || userSkill?.verifiedScore}/5
-                        </strong>
-                      </>
+          {/* Skills Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {filteredSkills.map((skill) => {
+              const userSkill = userSkills.find((us) => us.skillId === skill.id);
+              const hasVerified = userSkill?.verifiedScore !== null && userSkill?.verifiedScore !== undefined;
+              const hasQuestions = skill.questionCount === undefined || skill.questionCount > 0;
+
+              return (
+                <Card key={skill.id} className="flex flex-col justify-between hover:border-[#C2410C]/50 transition-colors">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <Badge variant="outline" className="text-[10px]">
+                        {skill.domain?.name || skill.category}
+                      </Badge>
+                      {hasVerified ? (
+                        <Badge variant="success">Verified {userSkill.verifiedScore}/5</Badge>
+                      ) : (
+                        <Badge variant="neutral">Self: {userSkill?.selfAssessedLevel || 1}/5</Badge>
+                      )}
+                    </div>
+                    <CardTitle className="text-base font-serif">{skill.name}</CardTitle>
+                    <p className="text-xs text-muted-foreground line-clamp-2 mt-1">{skill.description}</p>
+                  </CardHeader>
+
+                  <CardContent className="border-t border-border mt-3 flex items-center justify-between pt-3">
+                    <div className="text-xs text-muted-foreground">
+                      Effective: <strong className="text-foreground">{userSkill?.effectiveScore || userSkill?.selfAssessedLevel || 1}/5</strong>
+                    </div>
+
+                    {hasQuestions ? (
+                      <Button
+                        size="sm"
+                        variant={hasVerified ? 'outline' : 'primary'}
+                        onClick={() => startAssessment(skill)}
+                        className="text-xs"
+                      >
+                        {hasVerified ? 'Re-assess' : 'Start Diagnostic'}
+                      </Button>
                     ) : (
-                      <span className="text-muted-foreground italic">Not assessed</span>
+                      <span className="text-[11px] text-muted-foreground italic">
+                        Diagnostic unavailable
+                      </span>
                     )}
-                  </div>
-                  <Button
-                    size="sm"
-                    variant={hasVerified ? 'outline' : 'primary'}
-                    onClick={() => startAssessment(skill)}
-                    className="text-xs shadow-sm"
-                  >
-                    {hasVerified ? 'Re-assess' : 'Start Diagnostic'}
-                  </Button>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        </>
       )}
 
       {/* Recent Assessment History */}
       {history.length > 0 && (
-        <Card className="mt-8 rounded-2xl">
+        <Card className="mt-8">
           <CardHeader>
-            <CardTitle className="text-base font-sans font-bold flex items-center gap-2">
-              <Clock className="w-4 h-4 text-blue-600" />
+            <CardTitle className="text-base font-serif flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#C2410C]" />
               Recent Diagnostic Attempts
             </CardTitle>
           </CardHeader>
@@ -488,139 +434,167 @@ export function AssessmentsPage() {
       {/* Diagnostic Player Modal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={handleModalClose}
-        title={activeSkill ? `Diagnostic Assessment: ${activeSkill.name}` : 'Skill Assessment'}
-        size="3xl"
+        onClose={() => setIsModalOpen(false)}
+        title={activeSkill ? `Diagnostic: ${activeSkill.name}` : 'Assessment'}
+        className="max-w-2xl"
       >
         {isLoadingQuestions ? (
-          <div className="py-16 text-center text-sm text-muted-foreground space-y-3">
-            <Loader2 className="w-8 h-8 animate-spin text-blue-600 mx-auto" />
-            <p className="font-semibold text-foreground">Preparing diagnostic questions...</p>
-            <p className="text-xs text-muted-foreground">
-              Evaluating competency benchmarks for {activeSkill?.name}
-            </p>
+          <div className="py-12 text-center text-sm text-muted-foreground space-y-2">
+            <Loader2 className="w-6 h-6 animate-spin text-[#C2410C] mx-auto" />
+            <p>Loading curated diagnostic questions...</p>
           </div>
-        ) : questions.length === 0 ? (
-          <div className="py-14 text-center text-sm text-muted-foreground space-y-3">
-            <HelpCircle className="w-12 h-12 text-muted-foreground/40 mx-auto" />
-            <h3 className="font-bold text-foreground text-lg">No Questions Available</h3>
-            <p className="text-xs max-w-sm mx-auto text-muted-foreground">
-              There are currently no diagnostic questions configured for {activeSkill?.name || 'this skill'}. Please check back later or explore other skills.
-            </p>
-            <div className="pt-2">
-              <Button variant="outline" size="sm" onClick={handleModalClose}>
+        ) : questionsError ? (
+          <div className="py-8 text-center space-y-3">
+            <AlertCircle className="w-8 h-8 text-red-600 mx-auto" />
+            <p className="text-sm font-semibold text-foreground">Could not load questions</p>
+            <p className="text-xs text-muted-foreground">{questionsError}</p>
+            <div className="flex justify-center gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => setIsModalOpen(false)}>
                 Close
               </Button>
+              {activeSkill && (
+                <Button size="sm" onClick={() => startAssessment(activeSkill)}>
+                  Retry
+                </Button>
+              )}
             </div>
           </div>
+        ) : questions.length === 0 ? (
+          <div className="py-10 text-center space-y-3">
+            <HelpCircle className="w-9 h-9 text-muted-foreground mx-auto" />
+            <p className="text-sm font-semibold text-foreground">No Diagnostic Questions Available</p>
+            <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+              Questions have not been configured for this skill yet.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => setIsModalOpen(false)}>
+              Close
+            </Button>
+          </div>
         ) : assessmentResult ? (
-          /* Result View */
           <div className="space-y-6 py-2">
-            <div className="p-6 rounded-3xl bg-gradient-to-tr from-blue-600/10 via-indigo-500/5 to-transparent border border-blue-500/20 text-center space-y-3 shadow-sm">
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center mx-auto shadow-lg shadow-blue-500/30">
-                <Award className="w-8 h-8" />
-              </div>
-              <h3 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight">
+            <div className="p-6 rounded-2xl bg-secondary/50 border border-border text-center space-y-2">
+              <Award className="w-12 h-12 text-[#C2410C] mx-auto" />
+              <h3 className="text-2xl font-serif font-bold text-foreground">
                 Diagnostic Complete!
               </h3>
               <p className="text-sm text-muted-foreground">
-                You scored <strong className="text-foreground font-bold text-base">{assessmentResult.scorePercentage}%</strong> ({assessmentResult.correctQuestions} of {assessmentResult.totalQuestions} questions correct)
+                You scored <strong className="text-foreground">{assessmentResult.scorePercentage}%</strong> ({assessmentResult.correctQuestions}/{assessmentResult.totalQuestions} questions correct)
               </p>
-              <div className="pt-1">
-                <Badge variant="success" className="text-sm px-4 py-1.5 font-bold shadow-sm">
+              <div className="pt-2">
+                <Badge variant="success" className="text-sm px-4 py-1 font-semibold">
                   Assessed Proficiency: Level {assessmentResult.assessedLevel} of 5
                 </Badge>
               </div>
             </div>
 
-            {/* Evaluated Questions List */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between px-1">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Answer Explanations & Rationale
-                </h4>
-                <span className="text-xs text-muted-foreground">Review key concepts</span>
-              </div>
-
-              <div className="space-y-4 max-h-[58vh] overflow-y-auto pr-2">
-                {assessmentResult.evaluatedAnswers?.map((ans: any, idx: number) => (
-                  <div
-                    key={ans.questionId || idx}
-                    className={`p-5 sm:p-6 rounded-2xl border text-sm space-y-3 transition-all ${
-                      ans.isCorrect
-                        ? 'border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/20 shadow-sm'
-                        : 'border-rose-500/30 bg-rose-500/5 dark:bg-rose-950/20 shadow-sm'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-secondary text-foreground/80 border border-border">
-                        Question {idx + 1} of {assessmentResult.totalQuestions || 10}
-                      </span>
-                      {ans.isCorrect ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Correct Answer
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/30">
-                          <AlertCircle className="w-3.5 h-3.5" />
-                          Needs Review
-                        </span>
-                      )}
-                    </div>
-
-                    {ans.questionText && (
-                      <p className="text-sm sm:text-base font-bold text-foreground leading-relaxed pt-1">
-                        {stripInactivePrefix(ans.questionText)}
-                      </p>
+            <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
+              {assessmentResult.evaluatedAnswers?.map((ans: any, idx: number) => (
+                <div
+                  key={ans.questionId}
+                  className={`p-3.5 rounded-lg border text-xs space-y-1 ${
+                    ans.isCorrect ? 'border-green-500/30 bg-green-500/5' : 'border-red-500/30 bg-red-500/5'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-semibold">
+                    {ans.isCorrect ? (
+                      <CheckCircle2 className="w-4 h-4 text-green-600 flex-shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
                     )}
-
-                    {ans.explanation && (
-                      <div className="p-4 rounded-xl bg-slate-100/80 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/5 space-y-1">
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                          <BookOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                          <span>Core Concept & Rationale</span>
-                        </div>
-                        <p className="text-xs sm:text-sm text-foreground/80 leading-relaxed">
-                          {ans.explanation}
-                        </p>
-                      </div>
-                    )}
+                    <span>Question {idx + 1}: {ans.isCorrect ? 'Correct' : 'Incorrect'}</span>
                   </div>
-                ))}
-              </div>
+                  <p className="text-muted-foreground pl-6">{ans.explanation}</p>
+                </div>
+              ))}
             </div>
 
-            <Button
-              onClick={handleModalClose}
-              className="w-full h-12 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl shadow-lg shadow-blue-500/25 transition-all text-sm"
-            >
-              {returnToParam ? 'Close & Return' : 'Close & Update Skill Dashboard'}
+            <Button onClick={() => setIsModalOpen(false)} className="w-full">
+              Close & Update Skill Dashboard
             </Button>
           </div>
         ) : (
-          /* Active Question View */
-          <div className="space-y-6 py-2">
-            <div className="flex items-center justify-between text-xs text-muted-foreground border-b border-border pb-3">
-              <span className="font-semibold text-foreground">
-                Question {currentQuestionIdx + 1} of {questions.length}
-              </span>
-              <span className="capitalize px-2.5 py-0.5 rounded-full bg-secondary border border-border text-[11px] font-medium">
-                {questions[currentQuestionIdx].difficulty} level
-              </span>
+          <div className="space-y-5 py-2">
+            {/* Progress Bar & Adaptive Difficulty Header */}
+            <div className="space-y-2 border-b border-border pb-3">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="font-semibold text-foreground">
+                  Question {currentQuestionIdx + 1} of{' '}
+                  {isAdaptiveMode ? totalAdaptiveTarget : questions.length}
+                </span>
+                <div className="flex items-center gap-2">
+                  {questionSource === 'llm' && (
+                    <Badge variant="outline" className="text-[10px]">
+                      AI Generated
+                    </Badge>
+                  )}
+                  <Badge
+                    variant={
+                      (questions[currentQuestionIdx].difficulty || currentDifficulty) === 'advanced'
+                        ? 'high'
+                        : (questions[currentQuestionIdx].difficulty || currentDifficulty) === 'beginner'
+                          ? 'success'
+                          : 'neutral'
+                    }
+                    className="capitalize text-[10px]"
+                  >
+                    {questions[currentQuestionIdx].difficulty || currentDifficulty}
+                  </Badge>
+                </div>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+                <div
+                  className="h-full bg-[#C2410C] transition-all duration-300"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        ((currentQuestionIdx + 1) /
+                          (isAdaptiveMode ? totalAdaptiveTarget : questions.length)) *
+                          100
+                      )
+                    )}%`
+                  }}
+                />
+              </div>
             </div>
 
-            <div className="text-base sm:text-lg font-bold text-foreground leading-relaxed py-1">
-              {stripInactivePrefix(questions[currentQuestionIdx].questionText)}
+            {adaptationNotice && isAdaptiveMode && (
+              <div
+                className={`p-2.5 rounded-lg border text-[11px] flex items-start gap-2 ${
+                  adaptationNotice.wasCorrect
+                    ? 'bg-green-500/5 border-green-500/20 text-green-700 dark:text-green-400'
+                    : 'bg-amber-500/5 border-amber-500/20 text-amber-700 dark:text-amber-400'
+                }`}
+              >
+                {adaptationNotice.direction === 'up' ? (
+                  <TrendingUp className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                ) : (
+                  <TrendingDown className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <span className="font-semibold">
+                    Previous answer {adaptationNotice.wasCorrect ? 'correct' : 'incorrect'} — next difficulty adapted to{' '}
+                    <span className="capitalize">{adaptationNotice.nextDifficulty}</span>.
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {submitError && (
+              <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{submitError}</span>
+              </div>
+            )}
+
+            <div className="text-sm font-semibold text-foreground leading-relaxed">
+              {questions[currentQuestionIdx].questionText}
             </div>
 
-            {/* Options */}
-            <div className="space-y-3.5 pt-1">
+            <div className="space-y-2.5">
               {questions[currentQuestionIdx].options.map((opt, optIdx) => {
-                const isSelected = (
-                  selectedAnswers[questions[currentQuestionIdx].id] || []
-                ).includes(opt.id);
-                const letter = String.fromCharCode(65 + optIdx);
+                const isSelected = (selectedAnswers[questions[currentQuestionIdx].id] || []).includes(opt.id);
+                const optionLabel = String.fromCharCode(65 + optIdx);
                 return (
                   <button
                     key={opt.id}
@@ -632,57 +606,83 @@ export function AssessmentsPage() {
                         questions[currentQuestionIdx].type
                       )
                     }
-                    className={`w-full text-left p-4 sm:p-5 rounded-2xl border text-sm transition-all flex items-center gap-4 ${
+                    className={`w-full text-left p-3.5 rounded-xl border text-xs transition-all flex items-start gap-3 ${
                       isSelected
-                        ? 'border-blue-600 bg-blue-500/10 dark:bg-blue-950/40 text-foreground ring-2 ring-blue-600 shadow-sm font-semibold'
-                        : 'border-border bg-card text-foreground/85 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:border-slate-300 dark:hover:border-slate-700'
+                        ? 'border-[#C2410C] bg-[#C2410C]/10 text-foreground ring-1 ring-[#C2410C]'
+                        : 'border-border bg-card text-foreground/85 hover:bg-secondary/60'
                     }`}
                   >
                     <div
-                      className={`w-7 h-7 rounded-xl flex items-center justify-center text-xs font-bold flex-shrink-0 transition-colors ${
+                      className={`w-5 h-5 rounded-md mt-0.5 border flex items-center justify-center flex-shrink-0 font-bold text-[10px] ${
                         isSelected
-                          ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
-                          : 'bg-secondary text-muted-foreground border border-border'
+                          ? 'bg-[#C2410C] border-[#C2410C] text-white'
+                          : 'border-border bg-secondary text-muted-foreground'
                       }`}
                     >
-                      {isSelected ? <CheckCircle2 className="w-4 h-4" /> : letter}
+                      {isSelected ? <CheckCircle2 className="w-3 h-3" /> : optionLabel}
                     </div>
-                    <span className="leading-relaxed flex-1">{opt.text}</span>
+                    <span className="leading-relaxed">{opt.text}</span>
                   </button>
                 );
               })}
             </div>
 
-            {/* Navigation buttons */}
-            <div className="flex items-center justify-between pt-5 border-t border-border">
-              <Button
-                variant="outline"
-                size="md"
-                disabled={currentQuestionIdx === 0}
-                onClick={() => setCurrentQuestionIdx((prev) => Math.max(0, prev - 1))}
-              >
-                Previous
-              </Button>
-
-              {currentQuestionIdx < questions.length - 1 ? (
-                <Button
-                  size="md"
-                  onClick={() =>
-                    setCurrentQuestionIdx((prev) => Math.min(questions.length - 1, prev + 1))
-                  }
-                >
-                  Next Question
-                </Button>
+            <div className="flex items-center justify-between pt-4 border-t border-border">
+              {isAdaptiveMode ? (
+                <>
+                  <span className="text-[11px] text-muted-foreground">
+                    Adaptive diagnostic adjusts difficulty as you answer
+                  </span>
+                  {questions.length >= totalAdaptiveTarget ? (
+                    <Button
+                      size="sm"
+                      onClick={() => submitTest()}
+                      isLoading={isSubmitting}
+                      className="font-semibold shadow-md"
+                    >
+                      Finish &amp; Calculate Proficiency
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      onClick={handleAdaptiveAdvance}
+                      isLoading={isAdvancingAdaptive}
+                      className="font-semibold flex items-center gap-1.5"
+                    >
+                      <span>Check &amp; Next Question</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Button>
+                  )}
+                </>
               ) : (
-                <Button
-                  size="md"
-                  variant="primary"
-                  onClick={submitTest}
-                  isLoading={isSubmitting}
-                  className="bg-emerald-600 hover:bg-emerald-700 shadow-md shadow-emerald-600/20"
-                >
-                  Complete Diagnostic
-                </Button>
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={currentQuestionIdx === 0}
+                    onClick={() => setCurrentQuestionIdx((prev) => Math.max(0, prev - 1))}
+                  >
+                    Previous
+                  </Button>
+
+                  {currentQuestionIdx < questions.length - 1 ? (
+                    <Button
+                      size="sm"
+                      onClick={() => setCurrentQuestionIdx((prev) => Math.min(questions.length - 1, prev + 1))}
+                    >
+                      Next Question
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      onClick={() => submitTest()}
+                      isLoading={isSubmitting}
+                      className="font-semibold shadow-md"
+                    >
+                      Submit Assessment
+                    </Button>
+                  )}
+                </>
               )}
             </div>
           </div>

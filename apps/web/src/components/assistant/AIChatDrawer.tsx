@@ -1,182 +1,312 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Sparkles, X, Send, Bot, User, Loader2, ArrowRight, RotateCcw, Compass } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import { useTranslation } from 'react-i18next';
-import { apiClient } from '../../lib/api';
+import { Sparkles, X, Send, Bot, User, Loader2, ArrowRight, RotateCcw, AlertCircle } from 'lucide-react';
+import { API_BASE_URL, apiClient, getAuthHeaders } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { useTranslation } from 'react-i18next';
+import { MarkdownRenderer } from '../ui/MarkdownRenderer';
 
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   createdAt?: string;
-  isError?: boolean;
-  retryMessage?: string;
-  noRole?: boolean;
+  isStreaming?: boolean;
 }
+
+const CONV_STORAGE_KEY = 'skill_setu_mentor_conv';
 
 export function AIChatDrawer() {
   const { profile } = useAuth();
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [conversationId, setConversationId] = useState<string>('');
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string>(() => {
+    const stored = localStorage.getItem(CONV_STORAGE_KEY);
+    if (stored) return stored;
+    const next = `conv-${Date.now()}`;
+    localStorage.setItem(CONV_STORAGE_KEY, next);
+    return next;
+  });
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  const targetRoleLabel = profile?.targetRoleName || 'Target Career';
+  const createWelcomeMessage = (): ChatMessage => ({
+    id: 'welcome',
+    role: 'assistant',
+    content: `Hi there! I'm your **Skill Setu AI Mentor**. I have your target role (**${targetRoleLabel}**) in context. Ask a question and I'll keep my answer short and actionable.`
+  });
+
   useEffect(() => {
-    if (isOpen && messages.length === 0) {
-      // Load initial chat welcome message
-      const conv = `conv-${Date.now()}`;
-      setConversationId(conv);
-      const roleName = profile?.targetRoleName;
-      setMessages([
-        {
-          id: 'welcome',
-          role: 'assistant',
-          content: roleName
-            ? t('mentor.welcomeWithRole', { role: roleName })
-            : t('mentor.welcomeNoRole'),
-          noRole: !roleName
-        }
-      ]);
-    }
-  }, [isOpen, profile, t]);
+    if (!isOpen || messages.length > 0) return;
+
+    let cancelled = false;
+    apiClient<ChatMessage[]>(`/assistant/history?conversationId=${encodeURIComponent(conversationId)}`)
+      .then((history) => {
+        if (cancelled) return;
+        const filtered = (history || []).filter((m) => m.role === 'user' || m.role === 'assistant');
+        setMessages(
+          filtered.length > 0
+            ? filtered
+            : [
+                {
+                  id: 'welcome',
+                  role: 'assistant',
+                  content: `Hi there! I'm your **Skill Setu AI Mentor**. I have your target role (**${targetRoleLabel}**) in context. Ask a question and I'll keep my answer short and actionable.`
+                }
+              ]
+        );
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setMessages([
+          {
+            id: 'welcome',
+            role: 'assistant',
+            content: `Hi there! I'm your **Skill Setu AI Mentor**. I have your target role (**${targetRoleLabel}**) in context. Ask a question and I'll keep my answer short and actionable.`
+          }
+        ]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, conversationId, messages.length, targetRoleLabel]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isLoading]);
+  }, [messages, isLoading, chatError]);
 
-  const handleSend = async (messageText?: string) => {
+  const handleNewChat = () => {
+    const nextConv = `conv-${Date.now()}`;
+    setConversationId(nextConv);
+    localStorage.setItem(CONV_STORAGE_KEY, nextConv);
+    setChatError(null);
+    setLastFailedPrompt(null);
+    setMessages([createWelcomeMessage()]);
+  };
+
+  const handleSend = async (messageText?: string, isRetry = false) => {
     const textToSend = (messageText || input).trim();
     if (!textToSend || isLoading) return;
 
-    const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
-      role: 'user',
-      content: textToSend
-    };
+    setChatError(null);
+    setLastFailedPrompt(null);
 
-    setMessages((prev) => [...prev, userMsg]);
-    setInput('');
+    if (!messageText || !isRetry) {
+      const userMsg: ChatMessage = {
+        id: `user-${Date.now()}`,
+        role: 'user',
+        content: textToSend
+      };
+      setMessages((prev) => [...prev, userMsg]);
+      if (!messageText) {
+        setInput('');
+      }
+    }
+
+    const streamingMsgId = `assistant-stream-${Date.now()}`;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: streamingMsgId,
+        role: 'assistant',
+        content: '',
+        isStreaming: true
+      }
+    ]);
     setIsLoading(true);
 
-    const controller = new AbortController();
-    const timeoutTimer = setTimeout(() => {
-      controller.abort();
-    }, 15000);
-
     try {
-      const res = await apiClient<{
-        conversationId: string;
-        noRole?: boolean;
-        degraded?: boolean;
-        message: { id: string; content: string };
-      }>('/assistant/chat', {
+      const headers = await getAuthHeaders();
+      const response = await fetch(`${API_BASE_URL}/assistant/chat?stream=true`, {
         method: 'POST',
-        signal: controller.signal,
+        headers: {
+          ...headers,
+          Accept: 'text/event-stream'
+        },
         body: JSON.stringify({
           conversationId,
-          message: textToSend
+          message: textToSend,
+          stream: true
         })
       });
-      clearTimeout(timeoutTimer);
 
-      if (res?.conversationId) setConversationId(res.conversationId);
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: res.message.id,
-          role: 'assistant',
-          content: res.message.content,
-          noRole: res.noRole
+      if (!response.ok) {
+        let errorMsg = 'Could not reach AI Mentor. Please try again.';
+        try {
+          const errJson = await response.json();
+          errorMsg = errJson.message || errJson.error || errorMsg;
+        } catch {
+          errorMsg = response.statusText || errorMsg;
         }
-      ]);
+        throw new Error(errorMsg);
+      }
+
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('text/event-stream') || !response.body) {
+        const res = await response.json();
+        if (res?.conversationId) {
+          setConversationId(res.conversationId);
+          localStorage.setItem(CONV_STORAGE_KEY, res.conversationId);
+        }
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === streamingMsgId
+              ? {
+                  id: res.message?.id || streamingMsgId,
+                  role: 'assistant',
+                  content: res.message?.content || '',
+                  createdAt: res.message?.createdAt,
+                  isStreaming: false
+                }
+              : m
+          )
+        );
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let accumulated = '';
+      let streamCompleted = false;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() || '';
+
+        for (const chunk of parts) {
+          const lines = chunk.split('\n');
+          for (const line of lines) {
+            if (!line.startsWith('data:')) continue;
+            const raw = line.slice(5).trim();
+            if (!raw) continue;
+            let evt: any;
+            try {
+              evt = JSON.parse(raw);
+            } catch {
+              continue;
+            }
+
+            if (evt.type === 'delta' && evt.text) {
+              accumulated += evt.text;
+              setMessages((prev) =>
+                prev.map((m) => (m.id === streamingMsgId ? { ...m, content: accumulated } : m))
+              );
+            } else if (evt.type === 'reset') {
+              accumulated = '';
+              setMessages((prev) =>
+                prev.map((m) => (m.id === streamingMsgId ? { ...m, content: '' } : m))
+              );
+            } else if (evt.type === 'done') {
+              streamCompleted = true;
+              if (evt.conversationId) {
+                setConversationId(evt.conversationId);
+                localStorage.setItem(CONV_STORAGE_KEY, evt.conversationId);
+              }
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === streamingMsgId
+                    ? {
+                        id: evt.message?.id || streamingMsgId,
+                        role: 'assistant',
+                        content: evt.message?.content || accumulated,
+                        createdAt: evt.message?.createdAt,
+                        isStreaming: false
+                      }
+                    : m
+                )
+              );
+            } else if (evt.type === 'error') {
+              throw new Error(evt.message || 'AI Mentor failed to respond.');
+            }
+          }
+        }
+      }
+
+      if (!streamCompleted) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === streamingMsgId ? { ...m, content: accumulated, isStreaming: false } : m
+          )
+        );
+      }
     } catch (err: any) {
-      clearTimeout(timeoutTimer);
-      const isTimeout =
-        err?.name === 'AbortError' ||
-        err?.message?.toLowerCase().includes('abort') ||
-        err?.message?.toLowerCase().includes('timed out') ||
-        err?.message?.toLowerCase().includes('timeout');
-      const is429 = err?.status === 429 || err?.statusCode === 429 || err?.message?.includes('429');
-      const is503 = err?.status === 503 || err?.statusCode === 503 || err?.message?.includes('503') || err?.degraded;
-
-      const friendlyMessage = is429
-        ? t('mentor.errBusy')
-        : isTimeout
-        ? t('mentor.errTimeout')
-        : is503
-        ? t('mentor.errUnavailable')
-        : t('mentor.errNetwork');
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `error-${Date.now()}`,
-          role: 'assistant',
-          content: friendlyMessage,
-          isError: true,
-          retryMessage: textToSend
-        }
-      ]);
+      // Remove incomplete streaming placeholder on error so truncated text is never shown
+      setMessages((prev) => prev.filter((m) => m.id !== streamingMsgId));
+      setChatError(err.message || 'Could not reach AI Mentor. Please try again.');
+      setLastFailedPrompt(textToSend);
     } finally {
       setIsLoading(false);
     }
   };
 
   const quickQuestions = [
-    t('mentor.query1'),
-    t('mentor.query2'),
-    t('mentor.query3')
+    'How do I bridge my highest priority skill gap?',
+    'Explain the difference between TypeScript unknown and any',
+    'Suggest a practical portfolio project for my target role'
   ];
 
   return (
     <>
-      {/* Floating Toggle Button */}
       {!isOpen && (
         <button
+          type="button"
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] right-3 sm:right-4 md:bottom-8 md:right-8 z-40 flex items-center gap-2.5 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 p-2.5 sm:px-5 sm:py-3 text-white shadow-[0_8px_25px_rgba(37,99,235,0.4)] border border-white/30 hover:shadow-[0_12px_32px_rgba(37,99,235,0.55)] hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all"
-          aria-label={t('mentor.askMentor', { defaultValue: 'Ask AI Mentor' })}
+          aria-label="Open AI Mentor chat"
+          className="fixed bottom-6 right-6 z-40 flex items-center gap-2 rounded-full bg-[#C2410C] px-4 py-3 text-white shadow-lg hover:bg-[#9A3412] active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C] focus-visible:ring-offset-2"
         >
-          <Sparkles className="w-5 h-5 animate-pulse" />
-          <span className="hidden sm:inline text-sm font-semibold tracking-wide">
-            {t('mentor.askMentor', { defaultValue: 'Ask AI Mentor' })}
-          </span>
+          <Sparkles className="w-5 h-5" />
+          <span className="text-sm font-semibold">{t('mentor.button', 'Ask AI Mentor')}</span>
         </button>
       )}
 
-      {/* Slide-out Drawer */}
       {isOpen && (
-        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] right-2 sm:right-4 md:bottom-8 md:right-8 z-50 w-[calc(100vw-1rem)] sm:w-[92vw] max-w-md h-[520px] max-h-[calc(100dvh-5.5rem-env(safe-area-inset-bottom,0px))] rounded-3xl border border-white/20 dark:border-white/10 bg-card/95 backdrop-blur-2xl shadow-[0_20px_60px_rgba(0,0,0,0.3)] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5">
+        <div
+          role="dialog"
+          aria-label="Skill Setu AI Mentor"
+          className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 w-[92vw] max-w-md h-[560px] max-h-[80vh] rounded-2xl border border-border bg-card shadow-2xl flex flex-col overflow-hidden"
+        >
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-secondary/50">
             <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400">
+              <div className="p-2 rounded-full bg-[#C2410C]/10 text-[#C2410C]">
                 <Bot className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="text-sm font-sans font-bold text-foreground">
-                  {t('mentor.title', { defaultValue: 'Skill Setu AI Mentor' })}
-                </h4>
+                <h4 className="text-sm font-serif font-bold text-foreground">Skill Setu AI Mentor</h4>
                 <p className="text-[11px] text-muted-foreground">
-                  {t('mentor.contextPrefix', { defaultValue: 'Context' })}: {profile?.targetRoleName || t('mentor.noRoleContext', { defaultValue: 'Role Not Selected' })}
+                  Context: {profile?.targetRoleName || 'Target Career'}
                 </p>
               </div>
             </div>
-            <button
-              onClick={() => setIsOpen(false)}
-              aria-label={t('mentor.closeAria', { defaultValue: 'Close mentor chat' })}
-              className="p-1 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleNewChat}
+                aria-label="Start new conversation"
+                title="New conversation"
+                className="p-1.5 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                aria-label="Close AI Mentor"
+                className="p-1.5 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* Messages Body */}
@@ -187,50 +317,36 @@ export function AIChatDrawer() {
                 className={`flex gap-2.5 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 {m.role === 'assistant' && (
-                  <div className="w-6 h-6 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <div className="w-6 h-6 rounded-full bg-[#C2410C]/15 text-[#C2410C] flex items-center justify-center flex-shrink-0 mt-0.5">
                     <Bot className="w-3.5 h-3.5" />
                   </div>
                 )}
                 <div
-                  className={`rounded-2xl px-3.5 py-2.5 max-w-[85%] leading-relaxed ${
+                  className={`rounded-xl px-3.5 py-2.5 max-w-[85%] ${
                     m.role === 'user'
-                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20 whitespace-pre-wrap'
-                      : m.isError
-                      ? 'bg-destructive/10 text-destructive border border-destructive/30 whitespace-pre-wrap'
+                      ? 'bg-[#C2410C] text-white whitespace-pre-wrap leading-relaxed'
                       : 'bg-secondary text-secondary-foreground border border-border'
                   }`}
                 >
-                  {m.role === 'assistant' && !m.isError ? (
-                    <div className="prose prose-sm dark:prose-invert max-w-none break-words text-xs sm:text-sm [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:list-disc [&>ul]:pl-4 [&>ul]:mb-2 [&>ol]:list-decimal [&>ol]:pl-4 [&>ol]:mb-2 [&>pre]:bg-background/80 [&>pre]:p-2 [&>pre]:rounded-lg [&>pre]:overflow-x-auto [&>code]:bg-background/60 [&>code]:px-1 [&>code]:py-0.5 [&>code]:rounded">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {m.content}
-                      </ReactMarkdown>
-                    </div>
+                  {m.role === 'assistant' ? (
+                    m.isStreaming && !m.content ? (
+                      <div className="flex items-center gap-2 text-muted-foreground">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C2410C]" />
+                        <span>Thinking concisely...</span>
+                      </div>
+                    ) : (
+                      <>
+                        <MarkdownRenderer content={m.content} />
+                        {m.isStreaming && (
+                          <span
+                            aria-label="Typing"
+                            className="inline-block w-1.5 h-3.5 ml-1 bg-[#C2410C] animate-pulse align-middle rounded-sm"
+                          />
+                        )}
+                      </>
+                    )
                   ) : (
-                    <div>{m.content}</div>
-                  )}
-                  {m.isError && m.retryMessage && (
-                    <button
-                      type="button"
-                      onClick={() => handleSend(m.retryMessage)}
-                      className="mt-2 text-xs font-semibold px-2.5 py-1 rounded-md bg-destructive text-destructive-foreground hover:bg-destructive/90 flex items-center gap-1.5 transition-colors"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>{t('mentor.retry', { defaultValue: 'Retry' })}</span>
-                    </button>
-                  )}
-                  {m.noRole && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsOpen(false);
-                        navigate('/dashboard');
-                      }}
-                      className="mt-2 text-xs font-semibold px-2.5 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center gap-1.5 transition-colors"
-                    >
-                      <Compass className="w-3 h-3" />
-                      <span>{t('mentor.pickTargetRole', { defaultValue: 'Pick Target Role' })}</span>
-                    </button>
+                    m.content
                   )}
                 </div>
                 {m.role === 'user' && (
@@ -241,15 +357,21 @@ export function AIChatDrawer() {
               </div>
             ))}
 
-            {isLoading && (
-              <div className="flex gap-2.5 justify-start">
-                <div className="w-6 h-6 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center flex-shrink-0">
-                  <Bot className="w-3.5 h-3.5" />
+            {chatError && (
+              <div className="p-3 rounded-xl border border-red-500/20 bg-red-500/5 text-red-600 dark:text-red-400 text-xs space-y-2">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <span>{chatError}</span>
                 </div>
-                <div className="rounded-xl px-3.5 py-2 bg-secondary border border-border flex items-center gap-2 text-muted-foreground">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
-                  <span>{t('mentor.consulting', { defaultValue: 'Consulting skill intelligence models...' })}</span>
-                </div>
+                {lastFailedPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => handleSend(lastFailedPrompt, true)}
+                    className="text-[11px] font-semibold underline hover:opacity-80"
+                  >
+                    Retry last message
+                  </button>
+                )}
               </div>
             )}
             <div ref={messagesEndRef} />
@@ -257,20 +379,23 @@ export function AIChatDrawer() {
 
           {/* Prompt suggestions if few messages */}
           {messages.length <= 2 && (
-            <div className="px-3 py-2 border-t border-border/50 bg-secondary/20 flex flex-col gap-1 text-[11px]">
-              <span className="text-[10px] uppercase font-semibold text-muted-foreground">
-                {t('mentor.quickQueries', { defaultValue: 'Quick queries' })}
+            <div className="px-3.5 py-2.5 border-t border-border/60 bg-secondary/30 space-y-2 text-[11px]">
+              <span className="block text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
+                Suggested Prompts
               </span>
-              {quickQuestions.map((q, i) => (
-                <button
-                  key={i}
-                  onClick={() => handleSend(q)}
-                  className="text-left text-foreground/80 hover:text-blue-600 flex items-center justify-between py-0.5 truncate"
-                >
-                  <span className="truncate">{q}</span>
-                  <ArrowRight className="w-3 h-3 flex-shrink-0 ml-1 text-muted-foreground" />
-                </button>
-              ))}
+              <div className="flex flex-wrap gap-1.5">
+                {quickQuestions.map((q, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => handleSend(q)}
+                    className="text-left bg-card border border-border hover:border-[#C2410C]/50 hover:text-[#C2410C] dark:hover:text-orange-300 rounded-full px-2.5 py-1 flex items-center gap-1 transition-colors max-w-full"
+                  >
+                    <span className="truncate">{q}</span>
+                    <ArrowRight className="w-3 h-3 flex-shrink-0 text-muted-foreground" />
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -286,15 +411,16 @@ export function AIChatDrawer() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={t('mentor.inputPlaceholder', { defaultValue: 'Ask about your skill gaps or concepts...' })}
+              placeholder="Ask about your skill gaps or concepts..."
+              aria-label="Ask AI Mentor"
               disabled={isLoading}
-              className="flex-1 bg-secondary rounded-xl px-3.5 py-2 text-xs border border-border focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+              className="flex-1 bg-secondary rounded-lg px-3 py-2 text-xs border border-border focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
             />
             <button
               type="submit"
+              aria-label="Send message"
               disabled={isLoading || !input.trim()}
-              aria-label={t('mentor.sendAria', { defaultValue: 'Send message' })}
-              className="p-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700 shadow-md shadow-blue-500/20 disabled:opacity-50"
+              className="p-2 rounded-lg bg-[#C2410C] text-white hover:bg-[#9A3412] disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" />
             </button>

@@ -1,14 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { useForm } from 'react-hook-form';
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { formatAuthError, isSupabaseConfigured } from '../lib/supabase';
-import { Button } from '../components/ui/Button';
+import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../lib/usePageMeta';
+import { Button, buttonVariants } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
-import { Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, Compass } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
 
 const signupSchema = z.object({
   fullName: z.string().min(2, 'Full name must be at least 2 characters'),
@@ -25,23 +26,26 @@ const signupSchema = z.object({
 type SignupFormValues = z.infer<typeof signupSchema>;
 
 export function SignupPage() {
-  const { t } = useTranslation();
   const { signUpWithEmail, signInWithGoogle } = useAuth();
+  const { t } = useTranslation();
+
+  usePageMeta(
+    t('auth.signupPageTitle', 'Get Started — Skill Setu'),
+    t('auth.signupSubtitle', 'Map your competencies and get personalized career roadmaps.')
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
   const [verificationPending, setVerificationPending] = useState(false);
   const [registeredEmail, setRegisteredEmail] = useState('');
-  const [pathwayConfig, setPathwayConfig] = useState<{ role: string; level: string; hours: string } | null>(null);
 
   const navigate = useNavigate();
-  const location = useLocation();
 
   const {
     register,
     handleSubmit,
-    watch,
+    control,
     formState: { errors }
   } = useForm<SignupFormValues>({
     resolver: zodResolver(signupSchema),
@@ -55,31 +59,8 @@ export function SignupPage() {
     }
   });
 
-  // Extract pathway configuration from query params or localStorage
-  useEffect(() => {
-    const searchParams = new URLSearchParams(location.search);
-    const roleParam = searchParams.get('role');
-    const levelParam = searchParams.get('level');
-    const hoursParam = searchParams.get('hours');
-
-    if (roleParam || levelParam || hoursParam) {
-      setPathwayConfig({
-        role: roleParam || 'fullstack-dev',
-        level: levelParam || 'intermediate',
-        hours: hoursParam || '6-10'
-      });
-    } else {
-      try {
-        const saved = localStorage.getItem('skill_setu_pathway');
-        if (saved) {
-          setPathwayConfig(JSON.parse(saved));
-        }
-      } catch (_) {}
-    }
-  }, [location.search]);
-
   // Reset loading state when navigating back via browser bfcache
-  useEffect(() => {
+  React.useEffect(() => {
     const handlePageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
         setIsGoogleSubmitting(false);
@@ -90,7 +71,7 @@ export function SignupPage() {
     return () => window.removeEventListener('pageshow', handlePageShow);
   }, []);
 
-  const selectedRole = watch('role');
+  const selectedRole = useWatch({ control, name: 'role' });
 
   const onSubmit = async (data: SignupFormValues) => {
     if (isSubmitting || isGoogleSubmitting) return;
@@ -124,7 +105,7 @@ export function SignupPage() {
 
     const guardTimeout = setTimeout(() => {
       setIsGoogleSubmitting(false);
-      setAuthError(t('auth.login.timeout'));
+      setAuthError('Google sign-up request timed out. Please try again.');
     }, 12000);
 
     try {
@@ -143,17 +124,14 @@ export function SignupPage() {
           <div className="w-12 h-12 rounded-full bg-green-500/10 text-green-600 flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-6 h-6" />
           </div>
-          <h2 className="text-2xl font-bold text-foreground">
-            {t('auth.signup.verification.title')}
-          </h2>
+          <h2 className="text-2xl font-serif font-bold text-foreground">Verify your email address</h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            {t('auth.signup.verification.body', { email: registeredEmail })}
+            We have sent a secure confirmation link to <span className="font-semibold text-foreground">{registeredEmail}</span>.
+            Please click the link in your email to activate your account and start your skill diagnostics.
           </p>
           <div className="pt-4">
-            <Link to="/login">
-              <Button variant="outline" className="w-full">
-                {t('auth.signup.verification.backLogin')}
-              </Button>
+            <Link to="/login" className={buttonVariants({ variant: 'outline', className: 'w-full' })}>
+              Return to Log In
             </Link>
           </div>
         </div>
@@ -165,16 +143,16 @@ export function SignupPage() {
     <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <div className="flex justify-center">
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <img src="/logo.svg" alt="Skill Setu" className="w-10 h-10 rounded-xl shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform" />
-            <span className="font-sans text-2xl font-extrabold tracking-tight text-foreground">Skill<span className="text-blue-600">Setu</span></span>
+          <Link to="/" className="flex items-center gap-2">
+            <img src="/logo.svg" alt="Skill Setu" className="w-10 h-10 rounded-lg shadow-sm" />
+            <span className="font-serif text-2xl font-bold tracking-tight text-foreground">Skill Setu</span>
           </Link>
         </div>
-        <h2 className="mt-6 text-center text-3xl font-extrabold tracking-tight text-foreground">
-          {t('auth.signup.title')}
+        <h2 className="mt-6 text-center text-3xl font-serif font-bold text-foreground">
+          {t('auth.signupHeading', 'Create your Skill Setu account')}
         </h2>
         <p className="mt-2 text-center text-sm text-muted-foreground">
-          {t('auth.signup.subtitle')}
+          {t('auth.signupSubtitle', 'Map your competencies and get personalized career roadmaps')}
         </p>
       </div>
 
@@ -192,55 +170,45 @@ export function SignupPage() {
             </div>
           )}
 
-          {pathwayConfig && (
-            <div className="mb-6 p-4 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-xs space-y-1.5">
-              <div className="flex items-center gap-1.5 font-semibold text-blue-700 dark:text-blue-300">
-                <Compass className="w-4 h-4 flex-shrink-0" />
-                <span>{t('auth.signup.pathwayTitle')}</span>
-              </div>
-              <p className="text-foreground text-[11px] leading-relaxed">
-                {t('auth.signup.targetRole')}: <strong>{t(`landing.wizard.roles.${pathwayConfig.role}`, { defaultValue: pathwayConfig.role })}</strong><br />
-                {t('auth.signup.assessedLevel')}: <strong>{t(`landing.wizard.levels.${pathwayConfig.level}.label`, { defaultValue: pathwayConfig.level })}</strong><br />
-                {t('auth.signup.weeklyCommitment')}: <strong>{pathwayConfig.hours} hrs/week</strong>
-              </p>
-              <p className="text-[10px] text-muted-foreground pt-1 border-t border-blue-200 dark:border-blue-800/60">
-                {t('auth.signup.pathwayNote')}
-              </p>
+          {authError && (
+            <div className="mb-6 p-3.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <span>{authError}</span>
             </div>
           )}
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             {/* Role Toggle */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-foreground/80">{t('auth.signup.accountType')}</label>
+              <label className="block text-xs font-medium text-foreground/80">{t('auth.accountType', 'Account Type')}</label>
               <div className="grid grid-cols-2 gap-2">
                 <label
                   className={`flex items-center justify-center p-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
                     selectedRole === 'learner'
-                      ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                      ? 'border-[#C2410C] bg-[#C2410C]/10 text-[#C2410C] dark:text-orange-400'
                       : 'border-border bg-card text-foreground/80 hover:bg-muted'
                   }`}
                 >
                   <input type="radio" value="learner" className="sr-only" {...register('role')} />
-                  {t('auth.signup.roleLearner')}
+                  {t('auth.learner', 'Learner')}
                 </label>
                 <label
                   className={`flex items-center justify-center p-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
                     selectedRole === 'trainer'
-                      ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                      ? 'border-[#C2410C] bg-[#C2410C]/10 text-[#C2410C] dark:text-orange-400'
                       : 'border-border bg-card text-foreground/80 hover:bg-muted'
                   }`}
                 >
                   <input type="radio" value="trainer" className="sr-only" {...register('role')} />
-                  {t('auth.signup.roleTrainer')}
+                  {t('auth.trainer', 'Trainer / Educator')}
                 </label>
               </div>
             </div>
 
             <Input
               id="fullName"
-              label={t('auth.signup.fullNameLabel')}
-              placeholder={t('auth.signup.fullNamePlaceholder')}
+              label={t('auth.fullNameLabel', 'Full Name')}
+              placeholder="e.g. Anmol Singh"
               error={errors.fullName?.message}
               {...register('fullName')}
             />
@@ -248,8 +216,8 @@ export function SignupPage() {
             <Input
               id="email"
               type="email"
-              label={t('auth.signup.emailLabel')}
-              placeholder={t('auth.signup.emailPlaceholder')}
+              label={t('auth.emailLabel', 'Email Address')}
+              placeholder="you@domain.com"
               error={errors.email?.message}
               {...register('email')}
             />
@@ -257,20 +225,20 @@ export function SignupPage() {
             <Input
               id="password"
               type={showPassword ? 'text' : 'password'}
-              label={t('auth.signup.passwordLabel')}
-              placeholder={t('auth.signup.passwordPlaceholder')}
+              label={t('auth.passwordLabel', 'Password')}
+              placeholder="At least 8 chars, 1 uppercase, 1 number"
               error={errors.password?.message}
-              {...register('password')}
-              rightElement={
+              rightSlot={
                 <button
                   type="button"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                   onClick={() => setShowPassword(!showPassword)}
-                  className="text-muted-foreground hover:text-foreground p-1 rounded focus:outline-none focus:ring-1 focus:ring-blue-600 flex items-center justify-center"
+                  className="text-muted-foreground hover:text-foreground p-1 rounded focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               }
+              {...register('password')}
             />
 
             <Button
@@ -279,7 +247,7 @@ export function SignupPage() {
               isLoading={isSubmitting}
               disabled={isSubmitting || isGoogleSubmitting}
             >
-              {t('auth.signup.submit')}
+              {t('auth.createAccountBtn', 'Create Account')}
             </Button>
           </form>
 
@@ -289,7 +257,7 @@ export function SignupPage() {
                 <div className="w-full border-t border-border" />
               </div>
               <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-card px-2 text-muted-foreground">{t('auth.signup.orSignUpWith')}</span>
+                <span className="bg-card px-2 text-muted-foreground">{t('auth.orDivider', 'Or continue with')}</span>
               </div>
             </div>
 
@@ -319,15 +287,15 @@ export function SignupPage() {
                     d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                   />
                 </svg>
-                <span>{t('auth.signup.google')}</span>
+                <span>{t('auth.continueWithGoogle', 'Continue with Google')}</span>
               </Button>
             </div>
           </div>
 
           <div className="mt-6 text-center text-xs text-muted-foreground">
-            {t('auth.signup.alreadyAccount')}{' '}
-            <Link to="/login" className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
-              {t('auth.signup.signIn')}
+            {t('auth.haveAccount', 'Already have an account?')}{' '}
+            <Link to="/login" className="font-semibold text-[#C2410C] dark:text-orange-400 hover:underline">
+              {t('auth.signInBtn', 'Sign In')}
             </Link>
           </div>
         </div>
@@ -335,7 +303,7 @@ export function SignupPage() {
         <div className="mt-6 text-center">
           <Link to="/" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
             <ArrowLeft className="w-3.5 h-3.5" />
-            {t('auth.signup.backHome')}
+            {t('auth.backHome', 'Back to homepage')}
           </Link>
         </div>
       </div>

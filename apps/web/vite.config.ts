@@ -12,6 +12,18 @@ export default defineConfig({
       '@skill-setu/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts')
     }
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          charts: ['recharts'],
+          supabase: ['@supabase/supabase-js'],
+          ui: ['lucide-react', 'i18next', 'react-i18next']
+        }
+      }
+    }
+  },
   server: {
     port: 5173,
     host: true,
@@ -19,47 +31,6 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:5000',
         changeOrigin: true
-      }
-    }
-  },
-  build: {
-    chunkSizeWarningLimit: 600,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('recharts') || id.includes('d3-') || id.includes('victory-vendor')) {
-              return 'vendor-recharts';
-            }
-            if (id.includes('framer-motion')) {
-              return 'vendor-motion';
-            }
-            if (
-              id.includes('/react/') ||
-              id.includes('\\react\\') ||
-              id.includes('/react-dom/') ||
-              id.includes('\\react-dom\\') ||
-              id.includes('/react-router-dom/') ||
-              id.includes('\\react-router-dom\\') ||
-              id.includes('/scheduler/') ||
-              id.includes('\\scheduler\\')
-            ) {
-              return 'vendor-react';
-            }
-            if (id.includes('@supabase')) {
-              return 'vendor-supabase';
-            }
-            if (id.includes('lucide-react')) {
-              return 'vendor-lucide';
-            }
-            if (id.includes('i18next') || id.includes('react-i18next')) {
-              return 'vendor-i18n';
-            }
-            if (id.includes('jspdf') || id.includes('canvas-confetti')) {
-              return 'vendor-utils';
-            }
-          }
-        }
       }
     }
   }

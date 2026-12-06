@@ -16,9 +16,9 @@ export interface UserProfile {
   experienceYears: number;
   currentStatus: 'student' | 'job_seeker' | 'employed' | 'career_changer';
   currentRole?: string | null;
+  previousTraining?: string | null;
   targetRoleId?: string | null;
   targetRoleName?: string | null;
-  targetRole?: CareerRole | null;
   careerGoals?: string | null;
   preferredLanguage: 'en' | 'hi';
   weeklyStudyHours: number;
@@ -45,14 +45,15 @@ export interface Skill {
   description: string;
   category: string;
   domain?: Domain;
+  questionCount?: number;
 }
 
 export interface CareerRole {
-  id?: string;
+  id: string;
   code: string;
   title: string;
-  description?: string;
-  industryDemand?: 'High' | 'Very High' | 'Critical' | 'Moderate' | number;
+  description: string;
+  industryDemand: 'High' | 'Very High' | 'Critical' | 'Moderate';
   skillsRequired?: RoleSkillRequirement[];
 }
 
@@ -76,8 +77,6 @@ export interface UserSkillProficiency {
   effectiveScore: number; // calculated combined score
   confidenceLevel?: number; // 0 to 100
   lastAssessedAt?: string;
-  needsConfirmation?: boolean;
-  confirmationMessage?: string;
 }
 
 export type QuestionType = 'single_mcq' | 'multi_mcq' | 'true_false';
@@ -118,41 +117,23 @@ export interface AssessmentAttempt {
 
 export interface SkillGapItem {
   skillId: string;
+  skillCode?: string;
   skillName: string;
   domainName: string;
   requiredLevel: number; // 1 to 5
-  currentLevel: number | null; // null if not assessed
-  isAssessed: boolean;
-  gap: number; // required - (currentLevel ?? 0)
+  currentLevel: number; // 1 to 5
+  gap: number; // required - current (>= 0)
   priority: 'critical' | 'high' | 'medium' | 'low';
   priorityScore: number; // sorted by priority score
   weight: number;
-  needsConfirmation?: boolean;
-  confirmationMessage?: string;
-}
-
-export interface UnassessedSkillItem {
-  skillId: string;
-  skillName: string;
-  domainName?: string;
-  requiredLevel: number;
-  weight?: number;
-  needsConfirmation?: boolean;
-  confirmationMessage?: string;
 }
 
 export interface SkillGapAnalysisResult {
   userId: string;
-  targetRoleId?: string | null;
-  targetRoleTitle?: string | null;
-  status?: 'active' | 'not_started';
-  overallReadinessScore: number | null; // null if not_started or 0 assessed
-  assessedSkillsCount?: number;
-  totalRequiredSkillsCount?: number;
-  assessedRatioText?: string;
-  isPreliminary?: boolean;
+  targetRoleId: string;
+  targetRoleTitle: string;
+  overallReadinessScore: number; // 0 to 100
   gaps: SkillGapItem[];
-  unassessedSkills?: UnassessedSkillItem[];
   strengths: { skillId: string; skillName: string; level: number }[];
   aiSummaryExplanation: string;
   analyzedAt: string;
@@ -183,32 +164,21 @@ export interface CourseRecommendation {
   order: number;
 }
 
-export interface LearningPathCourseItem {
-  step: number;
-  courseId: string;
-  course: Course;
-  status: 'not_started' | 'in_progress' | 'completed';
-  progressPercent: number;
-  reason: string;
-  source?: 'system' | 'manual' | string;
-  isOutsideRoleGaps?: boolean;
-}
-
 export interface LearningPath {
-  id?: string | null;
+  id: string;
   userId: string;
-  targetRoleTitle?: string | null;
-  status?: 'active' | 'not_started' | 'completed';
-  totalEstimatedHours?: number | null;
-  courses: LearningPathCourseItem[];
-  unmappedSkills?: {
-    skillId: string;
-    skillName: string;
-    gap: number;
-    requiredLevel?: number;
+  targetRoleTitle: string;
+  totalEstimatedHours: number;
+  courses: {
+    step: number;
+    courseId: string;
+    course: Course;
+    status: 'not_started' | 'in_progress' | 'completed';
+    progressPercent: number;
+    reason: string;
   }[];
-  createdAt?: string | null;
-  updatedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface QuizQuestionGenerated {
@@ -287,10 +257,24 @@ export interface LearnerDashboardStats {
 export interface AdminAnalyticsStats {
   totalLearners: number;
   totalQuizzesGenerated: number;
+  totalQuizAttempts: number;
   totalAssessmentsCompleted: number;
-  avgPlatformReadiness: number;
+  avgPlatformReadiness: number | null;
+  courseCompletionRate: number | null;
+  totalEnrollments: number;
+  completedEnrollments: number;
+  avgQuizPerformance: number | null;
+  quizPassRate: number | null;
   popularRoles: { roleTitle: string; learnerCount: number }[];
   commonSkillGaps: { skillName: string; gapFrequency: number; avgGap: number }[];
+  emergingSkillNeeds: {
+    skillName: string;
+    domainName: string;
+    gapFrequency: number;
+    avgGap: number;
+    roleDemandCount: number;
+    priorityIndex: number;
+  }[];
   domainDistribution: { domainName: string; skillCount: number; learnerCount: number }[];
   recentLearnerActivity: {
     id: string;

@@ -9,56 +9,42 @@
 [![Supabase](https://img.shields.io/badge/Supabase-Auth%20%26%20Postgres-3ECF8E.svg)](https://supabase.com/)
 [![Google Gemini](https://img.shields.io/badge/Gemini-AI%20Intelligence-4285F4.svg)](https://ai.google.dev/)
 
-> **Skill Setu** is a production-oriented AI Skill Intelligence & Learning Platform that bridges the gap between where students and professionals currently stand and what high-impact technology careers demand.
+> **Skill Setu** is an AI-powered skill-gap and learning platform that connects objective competency diagnostics, curated free learning tracks, adaptive learning paths, and AI-generated practice quizzes.
 
 ---
 
-## 1. System Architecture
+## 1. Working Features
 
-```mermaid
-flowchart TD
-    subgraph Client["Frontend Client (apps/web)"]
-        UI["React 18 + Vite + Tailwind CSS"]
-        State["TanStack Query + AuthContext"]
-        I18N["i18next (English & Hindi)"]
-        Charts["Recharts Competency Radar"]
-        Widget["AI Mentor Chat Drawer"]
-    end
+### Authentication & Role-Based Access
+- Email/password signup, login, password reset, and Google OAuth 2.0 via **Supabase Auth**.
+- Server-side JWT verification (`apps/api/src/middleware/auth.ts`) and RBAC across `learner`, `trainer`, and `admin`:
+  - **Learners:** Onboarding wizard (auto-skipped once completed), Progress Dashboard, Diagnostic Assessments, Course Catalogue & Course Detail pages, Learning Path, AI Quizzes, Profile, and AI Mentor.
+  - **Trainers:** All learner tools + Admin Analytics Hub, Learner Cohorts directory, Course Library management, and Quiz Governance.
+  - **Admins:** All trainer capabilities + Competency Framework Studio (domains, skills, career roles).
 
-    subgraph API["Backend API (apps/api)"]
-        Router["Express REST API (/api/v1)"]
-        AuthMiddleware["Supabase JWT Verification & RBAC"]
-        RateLimit["Sliding Window Rate Limiter"]
-        FileService["File Extraction (PDF, PPTX, DOCX, TXT)"]
-        GapEngine["Numerical Gap & Readiness Engine"]
-        RecEngine["Course Recommendation Matcher"]
-        QuizEngine["AI Quiz Generator & Evaluator"]
-        ChatEngine["Contextual Learning Assistant"]
-    end
+### Skill Diagnostics & Gap Analysis
+- **27 skills across 7 domains** and **6 benchmark career roles** (`Full-Stack Developer`, `Data Analyst`, `Machine Learning Engineer`, `Product Manager`, `Business Analyst`, `Cloud Solutions Architect`).
+- **135 seeded diagnostic questions** (5 per skill) with verified 1–5 scoring:
+  $$\text{Effective Proficiency} = 0.4 \times \text{SelfAssessedLevel} + 0.6 \times \text{DiagnosticVerifiedScore}$$
+- Weighted gap calculation (`must_have` 1.5x, `good_to_have` 1.0x, `optional` 0.5x), interactive **Recharts Radar Chart**, and cached Gemini strategic summaries with deterministic fallbacks.
 
-    subgraph External["Cloud & Foundation Services"]
-        SupabaseAuth["Supabase Auth (JWT & OAuth)"]
-        SupabaseDB[("PostgreSQL Database (Prisma ORM)")]
-        GeminiAPI["Google Gemini 1.5 Flash / Pro"]
-        Providers["Learning Providers (Microsoft Learn, freeCodeCamp, NPTEL)"]
-    end
+### Curated Course Catalogue & Learning Path
+- **61 curated free courses** from **Microsoft Learn**, **Google Cloud Skills Boost**, **freeCodeCamp**, **NPTEL**, and **CS50** matched consistently via canonical skill codes (`ts-js`, `sys-design`, `adv-sql`, etc.).
+- Publicly browsable `/courses` and `/courses/:id` pages with search, difficulty/language/free filters, and one-click **"Add to My Learning Path"** (`LearningPathItem` upsert + `Enrollment` sync).
+- Step-by-step Learning Path with completion tracking and recalibration that preserves existing enrollment progress.
 
-    UI --> State
-    State --> Router
-    Router --> AuthMiddleware
-    AuthMiddleware --> SupabaseAuth
-    Router --> RateLimit
-    Router --> GapEngine
-    Router --> RecEngine
-    Router --> QuizEngine
-    Router --> ChatEngine
-    Router --> FileService
-    GapEngine --> SupabaseDB
-    QuizEngine --> GeminiAPI
-    ChatEngine --> GeminiAPI
-    RecEngine --> Providers
-    RecEngine --> SupabaseDB
-```
+### AI Quiz Generator & Practice Quizzes
+- **27 seeded practice quizzes** covering all 27 skills (`apps/api/prisma/seed-quizzes.ts`).
+- Generate custom quizzes from **PDF, DOCX, PPTX, or TXT** uploads (up to 4 MB to fit Vercel's 4.5 MB request body limit; legacy binary `.ppt` rejected up front), pasted notes, or a topic prompt via Gemini (`gemini-3.8-flash` via `@google/genai`).
+- Timed attempt player, weak-topic review, and **printable PDF export** with answer key (`jsPDF`).
+
+### Contextual AI Mentor
+- Slide-out mentor drawer (`AIChatDrawer`) powered by Gemini with learner role & top-gap context.
+- Concise, bulleted responses rendered cleanly with safe Markdown (`MarkdownRenderer`), persistent conversation history, and explicit retry on network/service errors.
+
+### Design & Accessibility
+- Warm cream (`#FAF8F4`), terracotta (`#C2410C`), and navy (`#1B2A4A`) palette with **Newsreader** headings and **Manrope** body typography, plus light/dark mode and English/Hindi (`i18next`) toggle.
+- Mobile hamburger navigation drawer, responsive tables/charts (`375px`, `768px`, `1280px`), keyboard-accessible modals (`Escape` + backdrop close), and route-level `React.lazy` code splitting.
 
 ---
 
@@ -66,211 +52,110 @@ flowchart TD
 
 ```
 Skill-Setu/
+├── api/                         # Vercel serverless Express entry
 ├── apps/
-│   ├── api/                     # Node.js + Express + TypeScript Backend
-│   │   ├── prisma/              # Database Schema, Migrations & Seeds
-│   │   │   ├── schema.prisma    # PostgreSQL Prisma schema
-│   │   │   ├── seed.ts          # Comprehensive seed runner
-│   │   │   └── seedData.ts      # 50+ curated courses, roles, diagnostic questions
+│   ├── api/                     # Express + Prisma REST API (/api/v1)
+│   │   ├── prisma/              # schema.prisma, seed.ts, seedData.ts, seed-quizzes.ts
 │   │   ├── src/
-│   │   │   ├── controllers/     # Auth, Profile, Competency, Assessment, Quizzes, Chat
-│   │   │   ├── middleware/      # Supabase JWT Auth, RBAC, Rate Limiting, Zod
-│   │   │   ├── services/        # Gemini AI, File Extraction, Gap Engine, Rec Engine
-│   │   │   ├── routes/v1/       # Versioned REST API endpoints
-│   │   │   ├── app.ts           # Express application setup
-│   │   │   └── server.ts        # Server entry point
-│   │   └── tests/               # Vitest unit & integration tests
-│   └── web/                     # React 18 + Vite Frontend
-│       ├── src/
-│       │   ├── components/      # UI primitives, Layouts, AI Chat Drawer
-│       │   ├── context/         # AuthContext (Supabase Auth persistence)
-│       │   ├── i18n/            # English and Hindi localization bundles
-│       │   ├── lib/             # API client, Supabase client, utils
-│       │   └── pages/           # Landing, Login, Onboarding, Dashboards, Quizzes
-│       ├── tailwind.config.js   # Editorial palette design tokens
-│       └── vite.config.ts       # Vite config
-├── packages/
-│   └── shared/                  # Shared TypeScript Interfaces & Zod Schemas
+│   │   │   ├── controllers/     # REST handlers
+│   │   │   ├── middleware/      # Auth, RBAC, RateLimiter, Zod, ErrorHandler
+│   │   │   ├── routes/v1/       # Versioned routes wrapped in asyncHandler
+│   │   │   └── services/        # Gemini AI, File Extraction, Gap & Rec Engines, PDF Export
+│   │   └── tests/               # Vitest API unit & integration tests
+│   └── web/                     # React 18 + Vite + Tailwind CSS SPA
 │       └── src/
-│           ├── types/           # Domain models, roles, questions, learning paths
-│           └── schemas/         # Zod validation schemas
-├── .env.example                 # Safe environment configuration template
-├── package.json                 # Monorepo npm workspaces configuration
-└── README.md                    # Platform documentation
+│           ├── components/      # UI primitives, Layouts, MarkdownRenderer, AIChatDrawer
+│           ├── context/         # AuthContext (memoized profile sync)
+│           ├── i18n/            # English & Hindi dictionaries
+│           ├── lib/             # API client & Supabase client
+│           └── pages/           # Lazy-loaded public, learner, and admin pages
+├── packages/
+│   └── shared/                  # Shared TypeScript interfaces & Zod schemas
+├── scripts/
+│   └── verify-routes.mjs        # Route & API smoke verification script
+├── eslint.config.mjs            # Root ESLint flat config
+└── .env.example                 # Environment variable template
 ```
 
 ---
 
-## 3. Key Capabilities
+## 3. Environment Variables
 
-### 🛡️ Enterprise Authentication & Security
-- Real email/password signup and login through **Supabase Auth**.
-- **Google OAuth 2.0** integration ready.
-- Verification emails and secure password reset flow.
-- Persistent sessions across refreshes with JWT token refresh.
-- Server-side verification of Supabase JWTs on all protected endpoints.
-- Role-based authorization: `learner`, `trainer`, `admin`.
-- In-memory rate limiting with dedicated throttling for AI model generation.
-- Prompt injection sanitization for all student inputs to Gemini.
+Copy `.env.example` to `.env` at the repo root (do **not** commit real credentials):
 
-### 🎯 Competency Framework & Gap Scoring
-- 7 realistic skill domains and benchmark career roles (Data Analyst, Full-Stack Developer, ML Engineer, Product Manager, Business Analyst, Cloud Architect).
-- Proficiency tracked on a verified **1 to 5 scale**:
-  $$\text{Effective Proficiency} = 0.4 \times \text{SelfAssessedLevel} + 0.6 \times \text{DiagnosticVerifiedScore}$$
-- Numerical gap calculations:
-  $$\text{Gap} = \max(0, \text{RequiredProficiency} - \text{EffectiveProficiency})$$
-- Overall role readiness score calculated with weighted requirements and priority multipliers (`must_have` = 1.5x, `good_to_have` = 1.0x, `optional` = 0.5x).
-- Interactive Recharts **Radar Chart** and ranked gap breakdown.
-- AI-synthesized strategic executive summary of top gaps.
-
-### 📚 Course Catalogue & Ordered Learning Path
-- 40–60 verified courses from **Microsoft Learn**, **Google Cloud Skills Boost**, **freeCodeCamp**, **NPTEL**, and **CS50**.
-- Search, filter by difficulty, language (English, Hindi, Bilingual), provider, and free status.
-- Recommendation algorithm matching learner's highest priority gaps.
-- Sequential learning path with total hours, status tracking, and direct provider deep links.
-
-### 📝 AI Quiz Generator with Multi-Format File Parsing
-- Upload **PDF, PPT/PPTX, DOCX, and TXT** documents (up to 10 MB) or paste study notes.
-- Secure text extraction and context chunking.
-- Gemini backend model generates single-choice MCQs, multi-choice MCQs, and True/False questions.
-- Zod schema validation of generated question structures with automated retry.
-- Instant score grading, correct answers, explanations, and weak-topic study recommendations.
-- **Printable PDF Export** of quizzes with answer key.
-
-### 💬 Contextual AI Learning Assistant
-- Chat tutor powered by Gemini.
-- Injects learner's profile, target role, and top skill gaps as contextual directives.
-- Rate-limited and prompt-injection sanitized.
-- Conversation history persistence.
-
-### 🌐 Internationalization (i18n) & Editorial Design
-- Complete bilingual support: **English** and **हिन्दी (Hindi)**.
-- Editorial design palette:
-  - Background: `#FAF8F4`
-  - Text: `#1A1A18`
-  - Accent: `#C2410C` (Terracotta)
-  - Typography: Fraunces (Headings) and DM Sans (UI & Body).
-- Responsive across mobile, tablet, and desktop with Dark/Light theme toggles.
+| Variable | Scope | Required | Description |
+|---|---|---|---|
+| `NODE_ENV` | API | Yes | `development`, `test`, or `production` |
+| `PORT` | API | Yes | Express port (default `5000`) |
+| `API_PREFIX` | API | Yes | API mount prefix (default `/api/v1`) |
+| `CORS_ORIGIN` | API | Yes | Frontend origin (e.g. `http://localhost:5173`) |
+| `DATABASE_URL` | API | Yes | PostgreSQL / Supabase pooler connection string |
+| `DIRECT_URL` | API | Yes | Direct PostgreSQL connection string for Prisma |
+| `SUPABASE_URL` | API | Yes | Supabase project URL (`https://<ref>.supabase.co`) |
+| `SUPABASE_ANON_KEY` | API | Yes | Supabase anon/publishable key (used for `getUser(token)`) |
+| `SUPABASE_SERVICE_ROLE_KEY` | API | Optional | Privileged Supabase key (server-side admin ops only) |
+| `SUPABASE_JWT_SECRET` | API | Optional | Supabase JWT secret (reference) |
+| `GEMINI_API_KEY` | API | Yes | Google AI Studio Gemini API key |
+| `GEMINI_MODEL` | API | Yes | Active free-tier Gemini model (default `gemini-3.8-flash`) |
+| `GEMINI_EMBEDDING_MODEL` | API | Optional | Gemini embedding model (default `gemini-embedding-001`) |
+| `GEMINI_TIMEOUT_MS` | API | Optional | Gemini inference timeout in ms (default `15000`) |
+| `GROQ_API_KEY` / `GROQ_MODEL` | API | Optional | Optional OpenAI-compatible fallback (`llama-3.3-70b-versatile`) |
+| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | API | Optional | Optional OpenAI-compatible fallback (`meta-llama/llama-3.3-70b-instruct:free`) |
+| `INITIAL_ADMIN_EMAIL` | API | Optional | Email automatically promoted to `admin` on login/seed |
+| `VITE_API_URL` | Web | Yes | API base URL (e.g. `http://localhost:5000/api/v1` or `/api/v1`) |
+| `VITE_SUPABASE_URL` | Web | Yes | Supabase project URL for client auth |
+| `VITE_SUPABASE_ANON_KEY` | Web | Yes | Supabase anon key for client auth |
+| `VITE_APP_ENV` | Web | Optional | `development` or `production` |
 
 ---
 
-## 4. Local Development Setup
+## 4. Local Setup & Verification
 
-### Prerequisites
-- **Node.js** >= 18.0.0 (v20+ recommended)
-- **npm** >= 9.0.0
-- **Git**
-
-### Installation
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/anmol200569/Skill-Setu.git
-   cd Skill-Setu
-   ```
-
-2. **Install all dependencies:**
+1. **Install dependencies:**
    ```bash
    npm install
    ```
 
-3. **Configure Environment Variables:**
-   Copy `.env.example` to `.env`:
+2. **Configure `.env`:**
    ```bash
    cp .env.example .env
    ```
+   Populate your **DEV** Supabase, PostgreSQL, and Gemini keys.
 
-   Fill in your credentials:
-   - `DATABASE_URL`: PostgreSQL connection string (Supabase or local Postgres).
-   - `SUPABASE_URL`: Your Supabase project URL (e.g., `https://xyz.supabase.co`).
-   - `SUPABASE_ANON_KEY`: Supabase anon public key.
-   - `SUPABASE_SERVICE_ROLE_KEY`: Supabase service role key (backend only).
-   - `GEMINI_API_KEY`: Google AI Studio Gemini API key.
-
-4. **Initialize and Seed the Database:**
+3. **Generate Prisma client, create SQL helper tables & seed the database:**
+   *(Before deploying, you **must** run [docs/sql/rate_limit_counters.sql](docs/sql/rate_limit_counters.sql) and [docs/sql/module_enhancements.sql](docs/sql/module_enhancements.sql) in the Supabase SQL Editor / PostgreSQL to create `rate_limit_counters`, `embedding_cache`, and `profile_extras`. If deploying to Supabase without `prisma migrate`, also run `apps/api/prisma/migrations/20261011000000_init/migration.sql`.)*
    ```bash
-   # Generate Prisma client
    npm run prisma:generate
-
-   # Apply migrations or push schema
-   npx prisma db push --schema=apps/api/prisma/schema.prisma
-
-   # Seed domains, skills, roles, and 50+ courses
    npm run prisma:seed
    ```
 
-5. **Start Development Servers:**
+4. **Start dev servers:**
    ```bash
-   # Run all apps concurrently (frontend on :5173, backend on :5000)
-   npm run dev
-
-   # Or run individually:
-   npm run dev:api    # Starts API on http://localhost:5000
-   npm run dev:web    # Starts Web on http://localhost:5173
+   npm run dev        # API on :5000, Web on :5173
    ```
 
----
+5. **Run quality checks:**
+   ```bash
+   npm run lint          # ESLint across shared, api, and web
+   npm run typecheck     # TypeScript check across all workspaces
+   npm run test          # Vitest suite (71 API tests + 17 Web tests)
+   npm run build         # Full production build across all workspaces
+   npm run verify:links  # Automated Playwright link, route & button audit across all roles
+   ```
 
-## 5. Automated Testing
+6. **Route smoke verification (while dev servers are running):**
+   ```bash
+   node scripts/verify-routes.mjs
+   ```
 
-Skill Setu includes a comprehensive Vitest test suite covering:
-- Mathematical gap analysis formulas and readiness score bounds.
-- Course recommendation matching and language preference boosts.
-- Zod schema validation of AI quiz JSON outputs.
-- Supabase JWT token verification, RBAC authorization, and 401/403 route protection.
-
-Run the test suite:
-```bash
-npm run test
-```
-
----
-
-## 6. Deployment Guide
-
-### Frontend Deployment (Vercel)
-1. Import the repository in [Vercel](https://vercel.com).
-2. Set Root Directory to `apps/web`.
-3. Framework Preset: `Vite`.
-4. Build Command: `npm run build`.
-5. Output Directory: `dist`.
-6. Configure Environment Variables:
-   - `VITE_API_URL`: Your backend API URL (e.g. `https://skill-setu-api.onrender.com/api/v1`)
-   - `VITE_SUPABASE_URL`: Your Supabase URL
-   - `VITE_SUPABASE_ANON_KEY`: Your Supabase anon key
-
-### Backend Deployment (Render / Railway)
-1. Create a new Web Service on [Render](https://render.com) or [Railway](https://railway.app).
-2. Root Directory: `apps/api`.
-3. Build Command: `npm install && npx prisma generate && npm run build`.
-4. Start Command: `node dist/server.js`.
-5. Configure Environment Variables:
-   - `NODE_ENV`: `production`
-   - `PORT`: `5000` (or injected port)
-   - `DATABASE_URL`: PostgreSQL connection string
-   - `SUPABASE_URL`: Supabase project URL
-   - `SUPABASE_SERVICE_ROLE_KEY`: Supabase service role secret
-   - `GEMINI_API_KEY`: Google Gemini API key
-   - `CORS_ORIGIN`: Your frontend Vercel URL
+7. **Security, Parity & UX Highlights:**
+   - **Routes & Parity:** Includes `/skill-gaps`, `/roadmap` (alias to `/learning-path`), `/search`, `CompareRoleModal`, and `?roleId=` filtering on `/api/v1/courses/recommendations`.
+   - **AI Mentor & Adaptive Learning:** Streaming SSE AI Mentor (`gemini-3.8-flash` + Groq/OpenRouter fallback, automatic `MAX_TOKENS` retry), adaptive diagnostic engine (LLM question generation + seeded bank fallback + dynamic difficulty stepping), and `gemini-embedding-001` course similarity scoring (`embedding_cache` JSONB + lexical fallback) powering Beginner-to-Advanced learning paths.
+   - **Polish & Accessibility:** Global `ErrorBoundary`, lazy-loaded Recharts radar chart, dynamic page titles/meta descriptions, bilingual EN/HI UI (`hi.json`/`en.json` parity-tested), `prefers-reduced-motion` support, keyboard-accessible dropzones, and empty-state CTAs.
+   - **Cost Protection & Safety:** Persistent Postgres-backed (`rate_limit_counters` via [docs/sql/rate_limit_counters.sql](docs/sql/rate_limit_counters.sql) — **must be run before deploying**, with automatic fail-open in-memory fallback) per-user minute rate limits and daily caps on AI Mentor (`10/min`, `40/day`) and AI Quiz (`5/min`, `15/day`), strict `4 MB` `.pdf`/`.docx`/`.pptx`/`.txt` client+server upload validation, strict production CORS (`CORS_ORIGIN` + `https://turbo-amber-ue8igyf.vercel.app`), and project-scoped `*.vercel.app` CORS in Vercel Preview deployments.
 
 ---
 
-## 7. Troubleshooting
+## License
 
-| Issue | Resolution |
-|---|---|
-| **PowerShell script execution disabled** | Use `npm.cmd` or run `Set-ExecutionPolicy -Scope Process Bypass` in your terminal session. |
-| **Prisma database connection error** | If running offline, test mode automatically mocks external databases. For live runs, ensure your Supabase connection string is valid and URL-encoded. |
-| **Gemini API quota or missing key** | When `GEMINI_API_KEY` is not provided or in test mode, the built-in fallback intelligence engine generates realistic mock quizzes and responses. |
-
-
-
-
----
-
-## License & Credits
-
-Built for learners, educators, and technology professionals. Licensed under the MIT License.
-
-
-
+MIT License.

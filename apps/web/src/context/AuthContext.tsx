@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { apiClient } from '../lib/api';
@@ -9,6 +9,7 @@ interface AuthContextType {
   session: Session | null;
   role: UserRole;
   profile: UserProfile | null;
+  profileLoaded: boolean;
   isLoading: boolean;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (email: string, password: string, fullName: string, role?: 'learner' | 'trainer') => Promise<{ needsEmailVerification: boolean }>;
@@ -26,68 +27,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState<UserRole>('learner');
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [profileLoaded, setProfileLoaded] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
 
-  const fetchBackendUserAndProfile = async (): Promise<UserProfile | null> => {
+  const fetchBackendUserAndProfile = useCallback(async (): Promise<UserProfile | null> => {
     try {
       const data = await apiClient<{ user: { role: UserRole }; profile: UserProfile | null }>('/auth/me');
       if (data?.user) {
         setRole(data.user.role || 'learner');
       }
-      if (data?.profile) {
-        setProfile(data.profile);
-        return data.profile;
-      }
-      return null;
+      const nextProfile = data?.profile ?? null;
+      setProfile(nextProfile);
+      setProfileLoaded(true);
+      return nextProfile;
     } catch (err: any) {
       console.warn('Could not fetch backend profile sync:', err.message);
+      setProfileLoaded(false);
       return null;
     }
-  };
+  }, []);
 
   useEffect(() => {
-    let mounted = true;
-
-    const localDevToken = typeof window !== 'undefined' ? localStorage.getItem('skill_setu_token') : null;
-    if (localDevToken) {
-      const isPopulated = localDevToken === 'test-populated-token';
-      const isEmpty = localDevToken === 'test-empty-token';
-      const isPartial = localDevToken === 'test-partial-token';
-      setUser({
-        id: isPopulated
-          ? 'eb99b4ac-fa46-4776-852b-ebc87fea2f49'
-          : isEmpty
-          ? 'test-empty-uuid'
-          : isPartial
-          ? 'test-partial-uuid'
-          : 'test-learner-uuid',
-        email: isPopulated
-          ? 'anmolsingh12jbp7@gmail.com'
-          : isEmpty
-          ? 'newbie@skillsetu.dev'
-          : isPartial
-          ? 'partial@skillsetu.dev'
-          : 'learner@skillsetu.dev',
-        aud: 'authenticated',
-        app_metadata: {},
-        user_metadata: {
-          fullName: isPopulated ? 'Anmol Singh' : isEmpty ? 'New Learner' : isPartial ? 'Alex Morgan' : 'Test Learner'
-        },
-        created_at: new Date().toISOString()
-      } as any);
-      setRole('learner');
-      fetchBackendUserAndProfile().finally(() => {
-        if (mounted) setIsLoading(false);
-      });
-      return () => {
-        mounted = false;
-      };
-    }
-
     if (!isSupabaseConfigured) {
-      setIsLoading(false);
       return;
     }
+    let mounted = true;
 
     // Check current active session
     supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
@@ -117,6 +81,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await fetchBackendUserAndProfile();
       } else {
         setProfile(null);
+        setProfileLoaded(false);
         setRole('learner');
       }
       setIsLoading(false);
@@ -126,7 +91,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       mounted = false;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [fetchBackendUserAndProfile]);
 
   const signInWithEmail = async (email: string, password: string) => {
     if (!isSupabaseConfigured) {
@@ -181,6 +146,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const needsEmailVerification = !data.session;
+    if (data.session) {
+      await fetchBackendUserAndProfile();
+    }
     return { needsEmailVerification };
   };
 
@@ -200,15 +168,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signOut = async () => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('skill_setu_token');
-    }
     if (isSupabaseConfigured) {
       await supabase.auth.signOut();
     }
     setUser(null);
     setSession(null);
     setProfile(null);
+    setProfileLoaded(false);
     setRole('learner');
   };
 
@@ -230,9 +196,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (error) throw error;
   };
 
-  const refreshProfile = async (): Promise<UserProfile | null> => {
-    return await fetchBackendUserAndProfile();
-  };
+  const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
+    return fetchBackendUserAndProfile();
+  }, [fetchBackendUserAndProfile]);
 
   return (
     <AuthContext.Provider
@@ -241,6 +207,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         session,
         role,
         profile,
+        profileLoaded,
         isLoading,
         signInWithEmail,
         signUpWithEmail,

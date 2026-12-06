@@ -1,4 +1,4 @@
-import express, { Application, Request, Response, NextFunction } from 'express';
+import express, { Application, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
@@ -7,43 +7,89 @@ import v1Router from './routes/v1';
 import { generalRateLimiter } from './middleware/rateLimiter';
 import { errorHandler } from './middleware/error';
 
-export function parseAllowedOrigins(corsOriginEnv?: string, vercelProjectUrl?: string): string[] {
-  const rawEntries: string[] = [];
-  if (corsOriginEnv) {
-    rawEntries.push(...corsOriginEnv.split(','));
-  }
-  if (vercelProjectUrl) {
-    const url = vercelProjectUrl.startsWith('http://') || vercelProjectUrl.startsWith('https://')
-      ? vercelProjectUrl
-      : `https://${vercelProjectUrl}`;
-    rawEntries.push(url);
-  }
+const PRODUCTION_ALLOWED_ORIGINS = ['https://turbo-amber-ue8igyf.vercel.app'];
+const PROJECT_PREVIEW_HOST_REGEX =
+  /^(skill-setu|turbo-amber-ue8igyf|temporary-turbo-amber-ue8igyf)(-[a-z0-9-]+)*\.vercel\.app$/;
 
-  const origins = new Set<string>();
-  for (const entry of rawEntries) {
-    const trimmed = entry.trim().replace(/\/+$/, '');
-    // Disallow empty or wildcard patterns (strictly no wildcard or regex)
-    if (trimmed && !trimmed.includes('*')) {
-      origins.add(trimmed);
+function buildVercelPreviewOrigins(vercelEnvVars: {
+  vercelUrl?: string;
+  vercelBranchUrl?: string;
+}): string[] {
+  const out: string[] = [];
+  for (const host of [vercelEnvVars.vercelUrl, vercelEnvVars.vercelBranchUrl]) {
+    const trimmed = (host || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    if (trimmed && trimmed.endsWith('.vercel.app') && !trimmed.includes('/')) {
+      out.push(`https://${trimmed}`);
     }
   }
-  return Array.from(origins);
+  return out;
 }
 
-export function isSameOriginRequest(origin: string, req: Request): boolean {
+export function isProjectVercelPreviewOrigin(
+  origin: string,
+  vercelEnvVars: { vercelUrl?: string; vercelBranchUrl?: string } = {}
+): boolean {
+  let parsed: URL;
   try {
-    const originUrl = new URL(origin);
-    const hostHeader = (req.headers['x-forwarded-host'] as string) || req.headers.host;
-    if (!hostHeader) return false;
-    const hostWithoutPort = hostHeader.split(':')[0].toLowerCase();
-    const originHostWithoutPort = originUrl.hostname.toLowerCase();
-    return (
-      originUrl.host.toLowerCase() === hostHeader.toLowerCase() ||
-      originHostWithoutPort === hostWithoutPort
-    );
+    parsed = new URL(origin);
   } catch {
     return false;
   }
+
+  if (parsed.protocol !== 'https:' || parsed.port) {
+    return false;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  const normalized = `https://${hostname}`;
+  const dynamicPreviewOrigins = buildVercelPreviewOrigins(vercelEnvVars).map((o) =>
+    o.toLowerCase()
+  );
+  if (dynamicPreviewOrigins.includes(normalized)) {
+    return true;
+  }
+
+  return PROJECT_PREVIEW_HOST_REGEX.test(hostname);
+}
+
+export function isOriginAllowed(
+  origin: string | undefined,
+  env: string,
+  configuredCorsOrigin: string,
+  vercelEnv: string | undefined = process.env.VERCEL_ENV,
+  vercelEnvVars: { vercelUrl?: string; vercelBranchUrl?: string } = {
+    vercelUrl: process.env.VERCEL_URL,
+    vercelBranchUrl: process.env.VERCEL_BRANCH_URL
+  }
+): boolean {
+  if (!origin) return true;
+
+  const normalizedOrigin = origin.replace(/\/+$/, '');
+  const configuredList = configuredCorsOrigin
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  if (configuredList.includes(normalizedOrigin)) {
+    return true;
+  }
+
+  if (env === 'production') {
+    if (PRODUCTION_ALLOWED_ORIGINS.includes(normalizedOrigin)) {
+      return true;
+    }
+
+    // In Vercel Preview deployments (NODE_ENV=production & VERCEL_ENV=preview),
+    // allow *.vercel.app preview URLs for this project only while keeping production strict.
+    if (vercelEnv === 'preview') {
+      return isProjectVercelPreviewOrigin(normalizedOrigin, vercelEnvVars);
+    }
+
+    return false;
+  }
+
+  // Allow localhost origins in development and test environments only
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalizedOrigin);
 }
 
 export function createApp(): Application {
@@ -56,49 +102,21 @@ export function createApp(): Application {
     })
   );
 
-  // CORS Configuration
-  app.use((req: Request, res: Response, next: NextFunction) => {
-    const origin = req.headers.origin;
-    const isProduction = config.env === 'production' || process.env.NODE_ENV === 'production';
-
-    // Requests with no origin (e.g. mobile apps, curl, server-to-server)
-    if (!origin) {
-      next();
-      return;
-    }
-
-    if (!isProduction) {
-      cors({
-        origin: true,
-        credentials: true,
-        methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-        allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
-      })(req, res, next);
-      return;
-    }
-
-    // Production CORS validation:
-    const allowedOrigins = parseAllowedOrigins(
-      process.env.CORS_ORIGIN,
-      process.env.VERCEL_PROJECT_PRODUCTION_URL
-    );
-
-    const sameOrigin = isSameOriginRequest(origin, req);
-    const exactMatch = allowedOrigins.includes(origin);
-
-    if (sameOrigin || exactMatch) {
-      cors({
-        origin: origin,
-        credentials: true,
-        methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-        allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
-      })(req, res, next);
-    } else {
-      // Log the blocked Origin header value only (to server stderr)
-      console.error(`Blocked CORS origin: ${origin}`);
-      res.status(403).json({ error: 'Forbidden origin' });
-    }
-  });
+  // Strict CORS Configuration (restricted in production)
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (isOriginAllowed(origin, config.env, config.corsOrigin)) {
+          callback(null, true);
+        } else {
+          callback(null, false);
+        }
+      },
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
+    })
+  );
 
   // Request Logging
   if (config.env !== 'test') {
@@ -140,7 +158,8 @@ export function createApp(): Application {
       endpoints: {
         health: 'GET /health',
         auth: {
-          me: 'GET /api/v1/auth/me'
+          me: 'GET /api/v1/auth/me',
+          bootstrapAdmin: 'POST /api/v1/auth/bootstrap-admin'
         },
         profile: {
           get: 'GET /api/v1/profile',

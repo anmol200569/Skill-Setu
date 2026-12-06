@@ -50,10 +50,5 @@ coverage/
 uploads/
 tmp/
 temp/
-scratch/
-
-# Database backup exports
-*_rows.csv
-backups/
 
 .vercel

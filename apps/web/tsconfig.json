@@ -8,7 +8,7 @@
     "types": ["vite/client"],
     "paths": {
       "@/*": ["src/*"],
-      "@skill-setu/shared": ["../../packages/shared/dist"]
+      "@skill-setu/shared": ["../../packages/shared/dist/index.d.ts"]
     }
   },
   "include": ["src/**/*"]

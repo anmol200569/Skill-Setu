@@ -42,6 +42,7 @@ export const onboardingSchema = z.object({
   experienceYears: z.number().min(0).max(50),
   currentStatus: z.enum(['student', 'job_seeker', 'employed', 'career_changer']),
   currentRole: z.string().optional(),
+  previousTraining: z.string().max(1000).optional(),
   targetRoleId: z.string().min(1, 'Target career role is required'),
   careerGoals: z.string().optional(),
   preferredLanguage: z.enum(['en', 'hi']).default('en'),
@@ -95,6 +96,14 @@ export const createRoleSchema = z.object({
 // ==========================================
 // Assessment Schemas
 // ==========================================
+export const adaptiveNextQuestionSchema = z.object({
+  skillId: z.string().min(1, 'Skill is required'),
+  questionId: z.string().min(1, 'Question ID is required'),
+  selectedOptions: z.array(z.string()).default([]),
+  currentDifficulty: z.enum(['beginner', 'intermediate', 'advanced']).default('intermediate'),
+  seenQuestionIds: z.array(z.string()).default([]),
+});
+
 export const submitAssessmentSchema = z.object({
   skillId: z.string().min(1, 'Skill is required'),
   targetRoleId: z.string().optional(),
@@ -119,7 +128,6 @@ export const quizGenerateInputSchema = z.object({
   allowedTypes: z.array(z.enum(['single_mcq', 'multi_mcq', 'true_false'])).default(['single_mcq']),
   sourceType: z.enum(['uploaded_document', 'pasted_text', 'topic_prompt']).default('pasted_text'),
   sourceFilename: z.string().optional(),
-  skillId: z.string().optional().nullable(),
 });
 
 export type QuizGenerateInput = z.infer<typeof quizGenerateInputSchema>;
@@ -146,6 +154,20 @@ export const aiGeneratedQuizOutputSchema = z.object({
   questions: z.array(aiGeneratedQuestionSchema).min(1),
 });
 
+export const updateQuizSchema = z.object({
+  title: z.string().min(3).max(150).optional(),
+  description: z.string().optional(),
+  isPublished: z.boolean().optional(),
+  difficulty: z.enum(['beginner', 'intermediate', 'advanced']).optional(),
+  questions: z
+    .array(
+      aiGeneratedQuestionSchema.extend({
+        id: z.string().optional(),
+      })
+    )
+    .optional(),
+});
+
 export const submitQuizAttemptSchema = z.object({
   quizId: z.string().min(1, 'Quiz ID is required'),
   timeSpentSeconds: z.number().min(0).default(0),
@@ -164,6 +186,7 @@ export const aiChatRequestSchema = z.object({
   conversationId: z.string().optional(),
   message: z.string().min(1, 'Message cannot be empty').max(2000, 'Message is too long'),
   skillContextId: z.string().optional(),
+  stream: z.boolean().optional(),
 });
 
 // ==========================================

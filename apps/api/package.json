@@ -8,13 +8,18 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --pool=forks",
+    "lint": "eslint src",
+    "test": "vitest run",
     "prisma:generate": "prisma generate",
     "prisma:seed": "tsx prisma/seed.ts",
     "prisma:migrate": "prisma migrate dev"
   },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
   "dependencies": {
     "@google/genai": "^2.28.0",
+    "@google/generative-ai": "^0.21.0",
     "@prisma/client": "^5.14.0",
     "@skill-setu/shared": "*",
     "@supabase/supabase-js": "^2.43.4",

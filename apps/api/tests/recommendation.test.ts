@@ -1,30 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-  calculateCourseMatchScore,
-  getPersonalizedRecommendations
-} from '../src/services/recommendationEngine';
+import request from 'supertest';
+import { createApp } from '../src/app';
 import { prisma } from '../src/lib/prisma';
+import { calculateCourseMatchScore } from '../src/services/recommendationEngine';
+import { clearSummaryCache } from '../src/services/gapAnalysisEngine';
 import { Course, SkillGapItem } from '@skill-setu/shared';
+import { curatedCoursesData, domainsData } from '../prisma/seedData';
 
-vi.mock('../src/lib/prisma', () => ({
-  prisma: {
-    profile: {
-      findUnique: vi.fn()
-    },
-    role: {
-      findUnique: vi.fn()
-    },
-    course: {
-      findMany: vi.fn()
-    }
-  }
-}));
+const app = createApp();
 
 describe('Course Recommendation Scoring Engine', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.restoreAllMocks();
+    clearSummaryCache();
   });
-
   const sampleGaps: SkillGapItem[] = [
     {
       skillId: 'ts-js',
@@ -71,211 +60,137 @@ describe('Course Recommendation Scoring Engine', () => {
       weeklyStudyHours: 10
     });
 
-    // Real coverage: ts-js weighted gap (2 * 1.5 = 3) / total weighted gap (3 + 1.5 = 4.5) = 67%
-    expect(score).toBe(67);
+    expect(score).toBeGreaterThanOrEqual(70);
     expect(matchedGap?.skillId).toBe('ts-js');
     expect(reason).toContain('TypeScript & JavaScript');
   });
 
-  it('computes 0 match score when course does not cover any user gaps', () => {
-    const unrelatedCourse: Course = {
-      ...sampleCourse,
-      id: 'rust-intro',
-      title: 'Intro to Rust',
-      skillsCovered: ['rust-lang']
-    };
-    const result = calculateCourseMatchScore(unrelatedCourse, sampleGaps);
+  it('applies preference boosts for free status and high ratings', () => {
+    const freeRated = calculateCourseMatchScore(sampleCourse, sampleGaps);
+    const paidCourse: Course = { ...sampleCourse, isFree: false, rating: 4.0 };
+    const paidResult = calculateCourseMatchScore(paidCourse, sampleGaps);
 
-    expect(result.score).toBe(0);
-    expect(result.matchedGap).toBeNull();
+    expect(freeRated.score).toBeGreaterThan(paidResult.score);
   });
 
-  it('recommends foundational courses for unassessed required skills', () => {
-    const unassessedGap: SkillGapItem = {
-      skillId: 'adv-sql',
-      skillName: 'Advanced SQL & Query Optimization',
-      domainName: 'Databases',
-      requiredLevel: 3,
-      currentLevel: null,
-      gap: 3,
-      priority: 'high',
-      priorityScore: 4.5,
-      weight: 1.5,
-      isAssessed: false
-    };
+  it('matches UUID-backed SkillGapItems via canonical skillCode for all 27 seeded skills', () => {
+    const allSkills = domainsData.flatMap((d) =>
+      d.skills.map((s) => ({ domainName: d.name, ...s }))
+    );
 
-    const sqlCourse: Course = {
-      ...sampleCourse,
-      id: 'cs50-sql',
-      title: "CS50's Introduction to Databases with SQL",
-      skillsCovered: ['adv-sql']
-    };
+    for (let i = 0; i < allSkills.length; i++) {
+      const sk = allSkills[i];
+      const gapWithUuid: SkillGapItem = {
+        skillId: `uuid-db-${i}-${sk.code}`,
+        skillCode: sk.code,
+        skillName: sk.name,
+        domainName: sk.domainName,
+        requiredLevel: 4,
+        currentLevel: 1,
+        gap: 3,
+        priority: 'critical',
+        priorityScore: 9,
+        weight: 1.5
+      };
 
-    const { score, matchedGap, reason } = calculateCourseMatchScore(sqlCourse, [unassessedGap]);
-    expect(score).toBe(100);
-    expect(matchedGap?.skillId).toBe('adv-sql');
-    expect(reason).toContain('Foundational course recommended to build Advanced SQL & Query Optimization');
+      const matchedCourses = curatedCoursesData.filter((raw) => {
+        const course: Course = {
+          id: raw.title.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          title: raw.title,
+          provider: raw.provider,
+          destinationUrl: raw.destinationUrl,
+          skillsCovered: raw.skillsCovered,
+          difficulty: raw.difficulty as any,
+          estimatedHours: raw.estimatedHours,
+          language: raw.language as any,
+          isFree: raw.isFree,
+          rating: raw.rating,
+          ratingSource: raw.ratingSource,
+          description: raw.description
+        };
+        const res = calculateCourseMatchScore(course, [gapWithUuid]);
+        return res.matchedGap?.skillCode === sk.code;
+      });
+
+      expect(
+        matchedCourses.length,
+        `Expected recommendationEngine to match at least 1 course for skill "${sk.code}" (${sk.name})`
+      ).toBeGreaterThan(0);
+    }
   });
 
-  describe('Path generation for new, partially assessed, and fully assessed users', () => {
-    const mockRole = {
-      id: 'role-ba',
-      title: 'Business Analyst',
+  it('filters GET /api/v1/courses/recommendations by optional ?roleId query parameter', async () => {
+    const roleFindSpy = vi.spyOn(prisma.role, 'findUnique').mockResolvedValueOnce({
+      id: 'role-ml-eng',
+      code: 'ml-engineer',
+      title: 'Machine Learning Engineer',
+      description: 'ML systems',
+      industryDemand: 'Critical',
+      createdAt: new Date(),
+      updatedAt: new Date(),
       skillsRequired: [
         {
-          skillId: 'skill-sql',
-          requiredProficiency: 3,
-          priority: 'high',
-          weight: 1.4,
-          skill: { id: 'skill-sql', code: 'adv-sql', name: 'Advanced SQL' }
-        },
-        {
-          skillId: 'skill-comm',
+          id: 'req-1',
+          roleId: 'role-ml-eng',
+          skillId: 'skill-python-id',
           requiredProficiency: 4,
-          priority: 'critical',
+          priority: 'must_have',
           weight: 1.5,
-          skill: { id: 'skill-comm', code: 'stakeholder-mgt', name: 'Stakeholder Communication' }
+          skill: {
+            id: 'skill-python-id',
+            code: 'python',
+            name: 'Python Programming',
+            description: 'Python',
+            category: 'Technical',
+            domainId: 'dom-1',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            domain: { id: 'dom-1', code: 'prog', name: 'Programming', description: 'Prog', icon: null, createdAt: new Date(), updatedAt: new Date() }
+          }
         }
       ]
-    };
+    } as any);
 
-    const mockCatalogCourses = [
+    vi.spyOn(prisma.userSkill, 'findMany').mockResolvedValueOnce([] as any);
+    vi.spyOn(prisma.profile, 'findUnique').mockResolvedValueOnce({
+      userId: 'test-learner-uuid',
+      preferredLanguage: 'en',
+      weeklyStudyHours: 10
+    } as any);
+    vi.spyOn(prisma.course, 'findMany').mockResolvedValueOnce([
       {
-        id: 'course-sql-1',
-        title: 'Mastering SQL for Analysis',
-        provider: 'freeCodeCamp',
-        destinationUrl: 'https://example.com/sql',
-        skillsCovered: ['skill-sql'],
+        id: 'course-py',
+        title: 'CS50 Python',
+        provider: 'CS50',
+        destinationUrl: 'https://cs50.harvard.edu/python',
+        skillsCovered: ['python'],
         difficulty: 'Beginner',
-        estimatedHours: 15,
+        estimatedHours: 25,
         language: 'English',
         isFree: true,
         rating: 4.9,
-        ratingSource: 'freeCodeCamp',
-        description: 'SQL track',
-        courseSkills: [
-          { skillId: 'skill-sql', skill: { id: 'skill-sql', code: 'adv-sql', name: 'Advanced SQL' } }
-        ]
-      },
-      {
-        id: 'course-comm-1',
-        title: 'Executive Stakeholder Communication',
-        provider: 'Google Cloud',
-        destinationUrl: 'https://example.com/comm',
-        skillsCovered: ['skill-comm'],
-        difficulty: 'Intermediate',
-        estimatedHours: 10,
-        language: 'English',
-        isFree: true,
-        rating: 4.7,
-        ratingSource: 'Google Cloud',
-        description: 'Communication track',
-        courseSkills: [
-          { skillId: 'skill-comm', skill: { id: 'skill-comm', code: 'stakeholder-mgt', name: 'Stakeholder Communication' } }
-        ]
+        ratingSource: 'CS50',
+        description: 'Learn Python',
+        thumbnailUrl: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        courseSkills: [{ skill: { code: 'python' } }]
       }
-    ];
+    ] as any);
 
-    it('generates foundational course recommendations for a brand-new user with 0 assessments', async () => {
-      (prisma.profile.findUnique as any).mockResolvedValue({
-        userId: 'user-new',
-        targetRoleId: 'role-ba',
-        preferredLanguage: 'en',
-        weeklyStudyHours: 10
-      });
-      (prisma.role.findUnique as any).mockResolvedValue(mockRole);
-      (prisma.course.findMany as any).mockResolvedValue(mockCatalogCourses);
+    const res = await request(app)
+      .get('/api/v1/courses/recommendations?roleId=role-ml-eng&limit=4')
+      .set('Authorization', 'Bearer test-learner-token');
 
-      // New user: 0 assessed gaps
-      const recs = await getPersonalizedRecommendations('user-new', []);
-
-      expect(recs.length).toBeGreaterThanOrEqual(1);
-      // Both unassessed role skills should be recommended
-      const recommendedTitles = recs.map((r) => r.course.title);
-      expect(recommendedTitles).toContain('Executive Stakeholder Communication');
-      expect(recommendedTitles).toContain('Mastering SQL for Analysis');
-      // Reasons should state foundational recommendation
-      expect(recs[0].recommendationReason).toContain('Foundational course recommended');
-    });
-
-    it('generates recommendations for a partially assessed user combining assessed gaps and unassessed skills', async () => {
-      (prisma.profile.findUnique as any).mockResolvedValue({
-        userId: 'user-partial',
-        targetRoleId: 'role-ba',
-        preferredLanguage: 'en',
-        weeklyStudyHours: 10
-      });
-      (prisma.role.findUnique as any).mockResolvedValue(mockRole);
-      (prisma.course.findMany as any).mockResolvedValue(mockCatalogCourses);
-
-      // 1 assessed gap (Advanced SQL: current 1.5, req 3.0, deficit 1.5)
-      const assessedGaps: SkillGapItem[] = [
-        {
-          skillId: 'skill-sql',
-          skillName: 'Advanced SQL',
-          domainName: 'Databases',
-          requiredLevel: 3,
-          currentLevel: 1.5,
-          gap: 1.5,
-          priority: 'high',
-          priorityScore: 3.15,
-          weight: 1.4,
-          isAssessed: true
-        }
-      ];
-
-      const recs = await getPersonalizedRecommendations('user-partial', assessedGaps);
-
-      expect(recs.length).toBe(2);
-      // Contains both the assessed SQL gap course and unassessed communication course
-      const gapsAddressed = recs.map((r) => r.gapAddressed);
-      expect(gapsAddressed).toContain('Advanced SQL');
-      expect(gapsAddressed).toContain('Stakeholder Communication');
-    });
-
-    it('generates prioritized recommendations for a fully assessed user', async () => {
-      (prisma.profile.findUnique as any).mockResolvedValue({
-        userId: 'user-full',
-        targetRoleId: 'role-ba',
-        preferredLanguage: 'en',
-        weeklyStudyHours: 10
-      });
-      (prisma.role.findUnique as any).mockResolvedValue(mockRole);
-      (prisma.course.findMany as any).mockResolvedValue(mockCatalogCourses);
-
-      // Both skills assessed
-      const assessedGaps: SkillGapItem[] = [
-        {
-          skillId: 'skill-comm',
-          skillName: 'Stakeholder Communication',
-          domainName: 'Soft Skills',
-          requiredLevel: 4,
-          currentLevel: 1.0,
-          gap: 3.0,
-          priority: 'critical',
-          priorityScore: 6.75,
-          weight: 1.5,
-          isAssessed: true
-        },
-        {
-          skillId: 'skill-sql',
-          skillName: 'Advanced SQL',
-          domainName: 'Databases',
-          requiredLevel: 3,
-          currentLevel: 2.5,
-          gap: 0.5,
-          priority: 'high',
-          priorityScore: 0.875,
-          weight: 1.4,
-          isAssessed: true
-        }
-      ];
-
-      const recs = await getPersonalizedRecommendations('user-full', assessedGaps);
-
-      expect(recs.length).toBe(2);
-      // Higher deficit / priority course is ranked first
-      expect(recs[0].course.title).toBe('Executive Stakeholder Communication');
-    });
+    expect(res.status).toBe(200);
+    expect(roleFindSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'role-ml-eng' }
+      })
+    );
+    expect(res.body.targetRoleId).toBe('role-ml-eng');
+    expect(res.body.targetRoleTitle).toBe('Machine Learning Engineer');
+    expect(res.body.recommendations.length).toBeGreaterThan(0);
+    expect(res.body.recommendations[0].course.id).toBe('course-py');
   });
 });

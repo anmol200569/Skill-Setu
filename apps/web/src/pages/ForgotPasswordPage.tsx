@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
-import { Button } from '../components/ui/Button';
+import { isSupabaseConfigured, formatAuthError } from '../lib/supabase';
+import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../lib/usePageMeta';
+import { Button, buttonVariants } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
 
@@ -16,8 +18,13 @@ const forgotPasswordSchema = z.object({
 type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
 
 export function ForgotPasswordPage() {
-  const { t } = useTranslation();
   const { resetPassword } = useAuth();
+  const { t } = useTranslation();
+
+  usePageMeta(
+    t('auth.forgotPageTitle', 'Reset Password — Skill Setu'),
+    'Request a password reset link for your Skill Setu account.'
+  );
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -37,7 +44,7 @@ export function ForgotPasswordPage() {
       await resetPassword(data.email);
       setIsSuccess(true);
     } catch (err: any) {
-      setAuthError(err.message || 'Failed to send password reset email.');
+      setAuthError(formatAuthError(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -47,37 +54,45 @@ export function ForgotPasswordPage() {
     <div className="min-h-screen bg-background flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <div className="flex justify-center">
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <img src="/logo.svg" alt="Skill Setu" className="w-10 h-10 rounded-xl shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform" />
-            <span className="font-sans text-2xl font-extrabold tracking-tight text-foreground">Skill<span className="text-blue-600">Setu</span></span>
+          <Link to="/" className="flex items-center gap-2">
+            <img src="/logo.svg" alt="Skill Setu" className="w-10 h-10 rounded-lg shadow-sm" />
+            <span className="font-serif text-2xl font-bold tracking-tight text-foreground">Skill Setu</span>
           </Link>
         </div>
-        <h2 className="mt-6 text-center text-3xl font-extrabold tracking-tight text-foreground">
-          {t('auth.forgot.title')}
+        <h2 className="mt-6 text-center text-3xl font-serif font-bold text-foreground">
+          Reset your password
         </h2>
         <p className="mt-2 text-center text-sm text-muted-foreground">
-          {t('auth.forgot.subtitle')}
+          We'll send you a secure link to reset your account password
         </p>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
-        <div className="bg-card py-8 px-6 shadow-xl border border-border rounded-2xl sm:px-10">
+        <div className="bg-card py-8 px-6 shadow-md border border-border rounded-xl sm:px-10">
+          {!isSupabaseConfigured && (
+            <div className="mb-6 p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <div className="space-y-1">
+                <p className="font-semibold">Supabase Configuration Required</p>
+                <p className="leading-relaxed">
+                  Password reset requires <code className="bg-amber-500/20 px-1 py-0.5 rounded font-mono">VITE_SUPABASE_URL</code> and <code className="bg-amber-500/20 px-1 py-0.5 rounded font-mono">VITE_SUPABASE_ANON_KEY</code>.
+                </p>
+              </div>
+            </div>
+          )}
+
           {isSuccess ? (
             <div className="text-center space-y-4">
               <div className="w-12 h-12 rounded-full bg-green-500/10 text-green-600 flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
-              <h3 className="font-bold text-lg text-foreground">
-                {t('auth.forgot.successTitle')}
-              </h3>
+              <h3 className="font-serif text-lg font-bold text-foreground">Password reset email sent</h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                {t('auth.forgot.successDesc')}
+                Check your inbox for instructions to set a new password. If you don't receive an email within a few minutes, check your spam folder.
               </p>
               <div className="pt-2">
-                <Link to="/login">
-                  <Button variant="outline" className="w-full">
-                    {t('auth.forgot.backLogin')}
-                  </Button>
+                <Link to="/login" className={buttonVariants({ variant: 'outline', className: 'w-full' })}>
+                  Back to Sign In
                 </Link>
               </div>
             </div>
@@ -94,8 +109,8 @@ export function ForgotPasswordPage() {
                 <Input
                   id="email"
                   type="email"
-                  label={t('auth.forgot.emailLabel')}
-                  placeholder={t('auth.forgot.emailPlaceholder')}
+                  label="Email Address"
+                  placeholder="you@domain.com"
                   error={errors.email?.message}
                   {...register('email')}
                 />
@@ -105,14 +120,14 @@ export function ForgotPasswordPage() {
                   className="w-full font-semibold"
                   isLoading={isSubmitting}
                 >
-                  {t('auth.forgot.submit')}
+                  Send Reset Link
                 </Button>
               </form>
 
               <div className="mt-6 text-center text-xs text-muted-foreground">
-                {t('auth.forgot.remember')}{' '}
-                <Link to="/login" className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
-                  {t('auth.forgot.signIn')}
+                Remember your password?{' '}
+                <Link to="/login" className="font-semibold text-[#C2410C] hover:underline">
+                  Sign in
                 </Link>
               </div>
             </>
@@ -122,7 +137,7 @@ export function ForgotPasswordPage() {
         <div className="mt-6 text-center">
           <Link to="/" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
             <ArrowLeft className="w-3.5 h-3.5" />
-            {t('auth.forgot.backHome')}
+            Back to homepage
           </Link>
         </div>
       </div>

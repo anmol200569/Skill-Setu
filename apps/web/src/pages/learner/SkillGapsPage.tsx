@@ -1,241 +1,375 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
-import { useAuth } from '../../context/AuthContext';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
-import { Breadcrumbs } from '../../components/layout/Breadcrumbs';
-import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
-import { StatTile } from '../../components/ui/StatTile';
-import { Button } from '../../components/ui/Button';
+import { SkillGapAnalysisResult, CourseRecommendation, SkillGapItem } from '@skill-setu/shared';
+import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../../lib/usePageMeta';
+import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
-import { EmptyState } from '../../components/ui/EmptyState';
-import { Skeleton } from '../../components/ui/Skeleton';
-import { SkillGapPanel } from '../../components/dashboard/SkillGapPanel';
-import { PriorityGapsHighlight } from '../../components/dashboard/PriorityGapsHighlight';
-import { GapItem, CareerRoleItem } from './DashboardPage';
-import { sortGapsByImpact, buildDisplayGaps } from '../../lib/dashboardLogic';
+import { Button, buttonVariants } from '../../components/ui/Button';
+import { Progress } from '../../components/ui/Progress';
+import { CompareRoleModal } from '../../components/analytics/CompareRoleModal';
 import {
-  GitCompare,
-  Compass,
   Target,
-  AlertTriangle,
+  BookOpen,
+  Award,
+  BrainCircuit,
+  ArrowRight,
+  GitCompare,
   CheckCircle2,
-  HelpCircle,
-  SlidersHorizontal,
-  Layers,
-  ArrowRight
+  AlertCircle,
+  RefreshCw
 } from 'lucide-react';
 
+function matchCoursesForGap(
+  gap: SkillGapItem,
+  recommendations: CourseRecommendation[]
+): CourseRecommendation[] {
+  const codeLower = (gap.skillCode || '').toLowerCase();
+  const idLower = gap.skillId.toLowerCase();
+  const nameLower = gap.skillName.toLowerCase();
+
+  return recommendations.filter((rec) => {
+    const matched = (rec.matchedSkills || []).map((s) => s.toLowerCase());
+    const covered = (rec.course.skillsCovered || []).map((s) => s.toLowerCase());
+    const tokens = [...matched, ...covered];
+    return tokens.some(
+      (t) =>
+        (codeLower && t === codeLower) ||
+        t === idLower ||
+        t === nameLower ||
+        t.includes(nameLower) ||
+        nameLower.includes(t)
+    );
+  });
+}
+
 export function SkillGapsPage() {
-  const { profile } = useAuth();
   const { t } = useTranslation();
+  const [searchParams] = useSearchParams();
+  const roleIdParam = searchParams.get('roleId') || undefined;
 
-  const [stats, setStats] = useState<any>(null);
-  const [roles, setRoles] = useState<CareerRoleItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadGapsData = () => {
-    setIsLoading(true);
-    setError(null);
-
-    Promise.all([
-      apiClient<any>('/analytics/learner'),
-      apiClient<CareerRoleItem[]>('/competency/roles').catch(() => [])
-    ])
-      .then(([learnerData, rolesData]) => {
-        setStats(learnerData);
-        setRoles(rolesData || []);
-      })
-      .catch((err) => {
-        console.warn('Could not load skill gap analytics:', err);
-        setError(err.message || 'Could not load skill gaps');
-      })
-      .finally(() => setIsLoading(false));
-  };
-
-  useEffect(() => {
-    loadGapsData();
-
-    const handleDiagnosticCompleted = () => {
-      loadGapsData();
-    };
-    window.addEventListener('skill_setu_diagnostic_completed', handleDiagnosticCompleted);
-    return () => {
-      window.removeEventListener('skill_setu_diagnostic_completed', handleDiagnosticCompleted);
-    };
-  }, []);
-
-  const targetRoleId = stats?.targetRoleId ?? profile?.targetRoleId;
-  const targetRoleTitle =
-    stats?.targetRoleTitle ||
-    profile?.targetRoleName ||
-    roles.find((r) => r.id === targetRoleId)?.title ||
-    'Target Career Role';
-
-  const rawGaps: GapItem[] = stats?.topGaps ?? [];
-  const unassessedSkillsList = stats?.unassessedSkills ?? [];
-  const sortedGaps = useMemo(() => sortGapsByImpact(rawGaps), [rawGaps]);
-  const displayGaps = useMemo(
-    () => buildDisplayGaps(sortedGaps, unassessedSkillsList),
-    [sortedGaps, unassessedSkillsList]
+  usePageMeta(
+    t('skillGaps.pageTitle', 'Skill Gaps — Skill Setu'),
+    t('skillGaps.subtitle', 'Ranked competency gaps with matching diagnostic assessments and courses.')
   );
 
-  // Counts for summary tiles
-  const totalCompetencies = displayGaps.length;
-  const needsImprovementCount = displayGaps.filter(
-    (g) => g.isAssessed !== false && g.currentLevel !== null && (g.currentLevel as number) < g.requiredLevel
-  ).length;
-  const strongCount = displayGaps.filter(
-    (g) => g.isAssessed !== false && g.currentLevel !== null && (g.currentLevel as number) >= g.requiredLevel
-  ).length;
-  const notAssessedCount = displayGaps.filter(
-    (g) => g.isAssessed === false || g.currentLevel === null || g.currentLevel === undefined
-  ).length;
+  const [analysis, setAnalysis] = useState<SkillGapAnalysisResult | null>(null);
+  const [recommendations, setRecommendations] = useState<CourseRecommendation[]>([]);
+  const [priorityFilter, setPriorityFilter] = useState<'all' | 'critical' | 'high' | 'medium' | 'low'>('all');
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
+
+  const loadSkillGaps = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setError(null);
+    }
+    try {
+      const gapUrl = roleIdParam ? `/gap-analysis?roleId=${encodeURIComponent(roleIdParam)}` : '/gap-analysis';
+      const recUrl = roleIdParam
+        ? `/courses/recommendations?roleId=${encodeURIComponent(roleIdParam)}&limit=12`
+        : '/courses/recommendations?limit=12';
+
+      const [gapRes, recRes] = await Promise.all([
+        apiClient<SkillGapAnalysisResult>(gapUrl),
+        apiClient<{ recommendations: CourseRecommendation[] }>(recUrl)
+      ]);
+      setAnalysis(gapRes);
+      setRecommendations(recRes?.recommendations || []);
+    } catch (err: any) {
+      setError(err.message || 'Unable to load your skill gap breakdown.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [roleIdParam]);
+
+  useEffect(() => {
+    Promise.resolve().then(() => loadSkillGaps(false));
+  }, [loadSkillGaps]);
 
   if (isLoading) {
     return (
-      <div className="space-y-6 w-full max-w-[1720px] mx-auto animate-pulse">
-        <Skeleton variant="title" className="w-48 h-8" />
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="space-y-6 animate-pulse">
+        <div className="h-28 bg-card rounded-2xl border border-border" />
+        <div className="space-y-4">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} variant="statTile" />
+            <div key={i} className="h-36 bg-card rounded-xl border border-border" />
           ))}
         </div>
-        <Skeleton variant="card" className="h-96" />
       </div>
     );
   }
 
-  if (!targetRoleId && displayGaps.length === 0) {
+  if (error || !analysis) {
     return (
-      <div className="space-y-6 w-full max-w-[1720px] mx-auto">
-        <Breadcrumbs items={[{ label: t('nav.skillGaps') }]} />
-        <EmptyState
-          icon={Compass}
-          title={t('skillGapsPage.noRoleTitle')}
-          description={t('skillGapsPage.noRoleDesc')}
-          primaryAction={{
-            label: t('skillGapsPage.selectRoleBtn'),
-            onClick: () => window.location.assign('/profile'),
-          }}
-        />
-      </div>
+      <Card>
+        <CardContent className="py-14 text-center space-y-3">
+          <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
+          <h2 className="font-serif text-xl font-bold text-foreground">{t('skillGaps.unavailable', 'Skill Gaps Unavailable')}</h2>
+          <p className="text-xs text-muted-foreground max-w-md mx-auto">
+            {error || 'Could not load your competency gap breakdown.'}
+          </p>
+          <Button size="sm" variant="outline" onClick={() => loadSkillGaps(true)}>
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+            {t('common.retry', 'Try Again')}
+          </Button>
+        </CardContent>
+      </Card>
     );
   }
+
+  const filteredGaps = analysis.gaps.filter((g) =>
+    priorityFilter === 'all' ? true : g.priority === priorityFilter
+  );
 
   return (
-    <div className="space-y-6 sm:space-y-8 w-full max-w-[1720px] mx-auto pb-20">
-      {/* Breadcrumb Hierarchy */}
-      <Breadcrumbs items={[{ label: t('nav.skillGaps') }]} />
-
-      {/* Header with Career Goal and Quick Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-border">
+    <div className="space-y-8 editorial-enter">
+      {/* Header Banner */}
+      <div className="p-6 sm:p-8 rounded-2xl border border-border bg-card shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-              {t('skillGapsPage.roleLabel')}: {targetRoleTitle}
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight flex items-center gap-2.5">
-            <GitCompare className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-            <span>{t('skillGapsPage.title')}</span>
+          <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C] dark:text-orange-400">
+            {t('skillGaps.eyebrow', 'Competency Gap Matrix')}
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold text-foreground mt-1">
+            {t('skillGaps.headingPrefix', 'Ranked Skill Gaps for')} {analysis.targetRoleTitle}
           </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-3xl">
-            {t('skillGapsPage.subtitle')}
+          <p className="text-sm text-muted-foreground mt-1">
+            {t('skillGaps.subtitle')}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <Link to="/assessments?returnTo=/skill-gaps">
-            <Button
-              size="sm"
-              variant="outline"
-              className="text-xs font-semibold flex items-center gap-1.5"
-            >
-              <Target className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>{t('skillGapsPage.takeDiagnostic')}</span>
-            </Button>
-          </Link>
-          <Link to="/profile">
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 flex items-center gap-1"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>{t('skillGapsPage.changeRole')}</span>
-            </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="px-4 py-2 rounded-xl border border-border bg-secondary/40 text-center">
+            <div className="text-[11px] text-muted-foreground">{t('skillGaps.readiness', 'Readiness')}</div>
+            <div className="text-xl font-serif font-bold tabular-nums text-[#C2410C] dark:text-orange-400">
+              {analysis.overallReadinessScore}%
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setIsCompareOpen(true)}
+            className="flex items-center gap-1.5"
+          >
+            <GitCompare className="w-4 h-4 text-[#C2410C] dark:text-orange-400" />
+            <span>{t('skillGaps.compareRole', 'Compare Role')}</span>
+          </Button>
+          <Link
+            to="/assessments"
+            className={buttonVariants({ size: 'sm', className: 'flex items-center gap-1.5 font-semibold' })}
+          >
+            <Award className="w-4 h-4" />
+            <span>{t('skillGaps.takeDiagnostic', 'Take Diagnostic')}</span>
           </Link>
         </div>
       </div>
 
-      {/* Overview Stat Tiles */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <StatTile
-          label={t('skillGapsPage.statTotal')}
-          value={totalCompetencies}
-          unit="skills"
-          tooltip={t('skillGapsPage.statTotalTooltip')}
-          icon={Layers}
-        />
+      {/* AI Strategic Summary */}
+      {analysis.aiSummaryExplanation && (
+        <div className="p-5 rounded-xl border border-[#C2410C]/25 bg-[#C2410C]/5 space-y-1.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-[#C2410C] dark:text-orange-400 flex items-center gap-1.5">
+            <BrainCircuit className="w-4 h-4" />
+            {t('skillGaps.synthesisTitle', 'Strategic Gap Synthesis')}
+          </div>
+          <p className="text-sm text-foreground/90 leading-relaxed">{analysis.aiSummaryExplanation}</p>
+        </div>
+      )}
 
-        <StatTile
-          label={t('skillGapsPage.statNeedsImprovement')}
-          value={needsImprovementCount}
-          unit="gaps"
-          tooltip={t('skillGapsPage.statNeedsImprovementTooltip')}
-          icon={AlertTriangle}
-          badge={
-            needsImprovementCount > 0 ? (
-              <Badge variant="needsImprovement" icon={AlertTriangle}>
-                {t('skillGapsPage.badgeHighLeverage')}
-              </Badge>
-            ) : undefined
-          }
-        />
+      {/* Priority Filter Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {(['all', 'critical', 'high', 'medium', 'low'] as const).map((tier) => {
+            const count =
+              tier === 'all'
+                ? analysis.gaps.length
+                : analysis.gaps.filter((g) => g.priority === tier).length;
+            return (
+              <button
+                key={tier}
+                type="button"
+                onClick={() => setPriorityFilter(tier)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold capitalize transition-colors border ${
+                  priorityFilter === tier
+                    ? 'bg-[#C2410C] text-white border-[#C2410C]'
+                    : 'bg-card border-border text-muted-foreground hover:text-foreground hover:bg-muted'
+                }`}
+              >
+                {tier === 'all' ? t('skillGaps.allGaps', 'All Gaps') : tier} ({count})
+              </button>
+            );
+          })}
+        </div>
 
-        <StatTile
-          label={t('skillGapsPage.statStrong')}
-          value={strongCount}
-          unit="skills"
-          tooltip={t('skillGapsPage.statStrongTooltip')}
-          icon={CheckCircle2}
-          badge={
-            strongCount > 0 ? (
-              <Badge variant="strong" icon={CheckCircle2}>
-                {t('skillGapsPage.badgeProficient', { defaultValue: 'Proficient' })}
-              </Badge>
-            ) : undefined
-          }
-        />
-
-        <StatTile
-          label={t('skillGapsPage.statNotAssessed')}
-          value={notAssessedCount}
-          unit="pending"
-          tooltip={t('skillGapsPage.statNotAssessedTooltip')}
-          icon={HelpCircle}
-          badge={
-            notAssessedCount > 0 ? (
-              <Badge variant="notAssessed" icon={HelpCircle}>
-                {t('skillGapsPage.badgeNeedsTest')}
-              </Badge>
-            ) : undefined
-          }
-        />
+        <span className="text-xs text-muted-foreground">
+          {analysis.strengths.length} {t('skillGaps.strengthsMet', 'benchmark skills already met')}
+        </span>
       </div>
 
-      {/* Top 3 Priority Skill Gaps Highlight */}
-      <PriorityGapsHighlight gaps={sortedGaps} />
+      {/* Ranked Gaps List */}
+      {analysis.gaps.length === 0 ? (
+        <Card>
+          <CardContent className="py-14 text-center space-y-3">
+            <CheckCircle2 className="w-12 h-12 text-green-600 mx-auto" />
+            <h2 className="font-serif text-xl font-bold text-foreground">
+              You Meet Every Benchmark for {analysis.targetRoleTitle}!
+            </h2>
+            <p className="text-xs text-muted-foreground max-w-md mx-auto">
+              All required competencies meet or exceed target proficiency. Compare against another role or explore advanced tracks.
+            </p>
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+              <Button size="sm" variant="outline" onClick={() => setIsCompareOpen(true)}>
+                <GitCompare className="w-3.5 h-3.5 mr-1.5" />
+                Compare Another Role
+              </Button>
+              <Link to="/courses" className={buttonVariants({ size: 'sm' })}>
+                Browse Courses
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      ) : filteredGaps.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center space-y-2">
+            <Target className="w-10 h-10 text-muted-foreground mx-auto" />
+            <h3 className="font-serif text-lg font-bold text-foreground">
+              No {priorityFilter} priority gaps
+            </h3>
+            <p className="text-xs text-muted-foreground">Select another priority filter to view remaining gaps.</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {filteredGaps.map((gap, index) => {
+            const matchedCourses = matchCoursesForGap(gap, recommendations).slice(0, 2);
+            const currentPct = Math.min(100, Math.round((gap.currentLevel / gap.requiredLevel) * 100));
 
-      {/* Comprehensive Skill Gap Panel with Filters, Search, Evidence & Courses */}
-      <SkillGapPanel
-        gaps={displayGaps}
-        title={t('dashboard.skillGapPanel.title')}
-        description={t('dashboard.skillGapPanel.description')}
+            return (
+              <Card key={gap.skillId} className="hover:border-[#C2410C]/40 transition-colors">
+                <CardContent className="p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-mono text-muted-foreground">#{index + 1}</span>
+                        <Badge
+                          variant={
+                            gap.priority === 'critical'
+                              ? 'critical'
+                              : gap.priority === 'high'
+                                ? 'high'
+                                : gap.priority === 'medium'
+                                  ? 'medium'
+                                  : 'low'
+                          }
+                          className="capitalize"
+                        >
+                          {gap.priority} priority
+                        </Badge>
+                        <Badge variant="outline" className="text-[10px]">
+                          {gap.domainName}
+                        </Badge>
+                      </div>
+                      <h2 className="font-serif font-bold text-lg text-foreground">{gap.skillName}</h2>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <Link
+                        to={`/assessments?skillId=${gap.skillId}`}
+                        className={buttonVariants({ size: 'sm', className: 'flex items-center gap-1.5 font-semibold' })}
+                      >
+                        <Award className="w-3.5 h-3.5" />
+                        <span>Take Assessment</span>
+                      </Link>
+                      <Link
+                        to={`/courses?search=${encodeURIComponent(gap.skillName)}`}
+                        className={buttonVariants({ variant: 'outline', size: 'sm', className: 'flex items-center gap-1' })}
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>Courses</span>
+                      </Link>
+                    </div>
+                  </div>
+
+                  {/* Proficiency Progress Bar */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground">
+                        Current: <strong className="text-foreground">{gap.currentLevel}/5</strong> • Target Required:{' '}
+                        <strong className="text-foreground">{gap.requiredLevel}/5</strong>
+                      </span>
+                      <span className="font-semibold text-[#C2410C]">Gap: -{gap.gap}</span>
+                    </div>
+                    <Progress value={currentPct} />
+                  </div>
+
+                  {/* Direct Recommended Courses for this Gap */}
+                  {matchedCourses.length > 0 && (
+                    <div className="pt-3 border-t border-border">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">
+                        Recommended Courses to Bridge This Gap
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {matchedCourses.map((rec) => (
+                          <Link
+                            key={rec.course.id}
+                            to={`/courses/${rec.course.id}`}
+                            className="p-3 rounded-lg border border-border bg-secondary/30 hover:border-[#C2410C]/60 flex items-center justify-between gap-2 transition-colors group"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-foreground group-hover:text-[#C2410C] truncate">
+                                {rec.course.title}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground">
+                                {rec.course.provider} • {rec.course.estimatedHours} hrs • Match {rec.matchScore}%
+                              </div>
+                            </div>
+                            <ArrowRight className="w-3.5 h-3.5 text-[#C2410C] flex-shrink-0" />
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Strengths Section */}
+      {analysis.strengths.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base font-serif flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-green-600" />
+              Mastered Benchmarks ({analysis.strengths.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {analysis.strengths.map((st) => (
+                <Link
+                  key={st.skillId}
+                  to={`/assessments?skillId=${st.skillId}`}
+                  className="p-3 rounded-lg border border-border bg-secondary/20 hover:border-green-600/40 flex items-center justify-between gap-2 transition-colors"
+                >
+                  <span className="text-xs font-semibold text-foreground truncate">{st.skillName}</span>
+                  <Badge variant="success">Level {st.level}/5</Badge>
+                </Link>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <CompareRoleModal
+        isOpen={isCompareOpen}
+        onClose={() => setIsCompareOpen(false)}
+        currentRoleId={analysis.targetRoleId}
+        currentRoleTitle={analysis.targetRoleTitle}
+        onRoleSwitched={() => void loadSkillGaps(true)}
       />
     </div>
   );
 }
-export default SkillGapsPage;

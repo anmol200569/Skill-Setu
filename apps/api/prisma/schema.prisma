@@ -119,7 +119,6 @@ model Skill {
   assessmentQuestions AssessmentQuestion[]
   assessmentAttempts  AssessmentAttempt[]
   courseSkills        CourseSkill[]
-  quizzes             Quiz[]
 
   @@index([domainId])
 }
@@ -312,7 +311,6 @@ model LearningPathItem {
   stepOrder      Int
   reason         String
   status         EnrollmentStatus @default(not_started)
-  source         String?          @default("system") // "system" | "manual"
 
   @@index([learningPathId])
 }
@@ -333,8 +331,8 @@ model Upload {
 
 model Quiz {
   id             String          @id @default(uuid())
-  creatorId      String?
-  creator        User?           @relation("QuizCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  creatorId      String
+  creator        User            @relation("QuizCreator", fields: [creatorId], references: [id], onDelete: Cascade)
   title          String
   description    String
   sourceType     String          @default("pasted_text") // uploaded_document, pasted_text, topic_prompt
@@ -343,8 +341,6 @@ model Quiz {
   questionCount  Int             @default(5)
   difficulty     DifficultyLevel @default(intermediate)
   language       String          @default("en")
-  skillId        String?
-  skill          Skill?          @relation(fields: [skillId], references: [id], onDelete: SetNull)
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
@@ -353,7 +349,6 @@ model Quiz {
 
   @@index([creatorId])
   @@index([isPublished])
-  @@index([skillId])
 }
 
 model QuizQuestion {

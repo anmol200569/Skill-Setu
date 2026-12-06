@@ -6,10 +6,10 @@ import { Sidebar } from './Sidebar';
 export function AdminLayout() {
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
-      <Navbar />
-      <div className="flex-1 flex w-full max-w-[1720px] mx-auto px-2 sm:px-6">
+      <Navbar mode="admin" />
+      <div className="flex-1 flex max-w-7xl w-full mx-auto">
         <Sidebar mode="admin" />
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        <main id="main-content" className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
           <Outlet />
         </main>
       </div>
