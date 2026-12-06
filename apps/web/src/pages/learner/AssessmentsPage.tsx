@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
-import { Button } from '../../components/ui/Button';
+import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../../lib/usePageMeta';
+import { Button, buttonVariants } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
 import { Modal } from '../../components/ui/Modal';
@@ -36,7 +38,13 @@ interface Question {
 }
 
 export function AssessmentsPage() {
+  const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  usePageMeta(
+    t('assessment.pageTitle', 'Diagnostic Assessments — Skill Setu'),
+    t('assessment.subtitle', 'Take targeted diagnostic assessments to verify skill proficiency.')
+  );
   const requestedSkillId = searchParams.get('skillId');
   const handledQuerySkillRef = useRef<string | null>(null);
 
@@ -184,14 +192,14 @@ export function AssessmentsPage() {
     <div className="space-y-8">
       {/* Header */}
       <div>
-        <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C]">
-          Practical Competency Verification
+        <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C] dark:text-orange-400">
+          {t('assessment.eyebrow', 'Practical Competency Verification')}
         </span>
         <h1 className="text-3xl font-serif font-bold text-foreground mt-1">
-          Diagnostic Assessments
+          {t('assessment.title', 'Diagnostic Assessments')}
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Take targeted question sets to establish verified proficiency scores (1 to 5 scale).
+          {t('assessment.subtitle')}
         </p>
       </div>
 
@@ -209,18 +217,25 @@ export function AssessmentsPage() {
             <p className="text-xs text-muted-foreground max-w-md mx-auto">{pageError}</p>
             <Button size="sm" variant="outline" onClick={() => loadAssessmentData(true)}>
               <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-              Try Again
+              {t('common.retry', 'Try Again')}
             </Button>
           </CardContent>
         </Card>
       ) : skills.length === 0 ? (
         <Card>
-          <CardContent className="py-12 text-center space-y-2">
+          <CardContent className="py-12 text-center space-y-3">
             <HelpCircle className="w-10 h-10 text-muted-foreground mx-auto" />
-            <h3 className="font-serif text-lg font-bold text-foreground">No Skills Available</h3>
+            <h3 className="font-serif text-lg font-bold text-foreground">
+              {t('assessment.emptyTitle', 'No Skills Available')}
+            </h3>
             <p className="text-xs text-muted-foreground">
-              Skills will appear here once the competency framework is populated.
+              {t('assessment.emptyDesc', 'Skills will appear here once the competency framework is populated.')}
             </p>
+            <div className="pt-2">
+              <Link to="/courses" className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+                {t('courses.backToCatalogue', 'Browse Courses')}
+              </Link>
+            </div>
           </CardContent>
         </Card>
       ) : (

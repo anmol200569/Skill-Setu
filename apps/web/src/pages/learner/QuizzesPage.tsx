@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { apiClient } from '../../lib/api';
+import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../../lib/usePageMeta';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
@@ -44,7 +46,13 @@ interface Question {
 }
 
 export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean }) {
+  const { t } = useTranslation();
   const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
+
+  usePageMeta(
+    t('quiz.pageTitle', 'AI Quizzes — Skill Setu'),
+    t('quiz.subtitle', 'Practice with curated skill quizzes or generate custom quizzes from study materials.')
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pageFeedbackError, setPageFeedbackError] = useState<string | null>(null);
@@ -306,20 +314,20 @@ export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C]">
-            AI Assessment Generator
+          <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C] dark:text-orange-400">
+            {t('quiz.eyebrow', 'AI Assessment Generator')}
           </span>
           <h1 className="text-3xl font-serif font-bold text-foreground mt-1">
-            Study Quizzes & Exam Simulator
+            {t('quiz.heading', 'Study Quizzes & Exam Simulator')}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Practice with curated skill quizzes or generate custom quizzes from your PDFs, notes, or topics.
+            {t('quiz.subtitle')}
           </p>
         </div>
 
         <Button onClick={() => setIsCreateModalOpen(true)} className="flex items-center gap-1.5 font-semibold">
           <Sparkles className="w-4 h-4" />
-          Create New AI Quiz
+          {t('quiz.createBtn', 'Create New AI Quiz')}
         </Button>
       </div>
 
@@ -448,8 +456,17 @@ export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean
             <div className="space-y-2">
               <label className="block text-xs font-medium text-foreground/80">Study Material File</label>
               <div
+                role="button"
+                tabIndex={0}
+                aria-label={t('quiz.uploadPrompt', 'Click to upload study material')}
                 onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-border rounded-xl p-6 text-center cursor-pointer hover:bg-secondary/40 transition-colors"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                className="border-2 border-dashed border-border rounded-xl p-6 text-center cursor-pointer hover:bg-secondary/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]"
               >
                 <input
                   ref={fileInputRef}

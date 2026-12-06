@@ -115,6 +115,13 @@ export function AdminLearnersPage() {
                 ? 'Learners will appear here as soon as they create accounts and begin onboarding.'
                 : 'Try adjusting your search query.'}
             </p>
+            {search.trim() && (
+              <div className="pt-2">
+                <Button size="sm" variant="outline" onClick={() => setSearch('')}>
+                  Clear Search
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       ) : (

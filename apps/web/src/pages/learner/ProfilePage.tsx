@@ -6,11 +6,17 @@ import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
 import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../../lib/usePageMeta';
 import { CheckCircle2, Save, AlertCircle, RefreshCw } from 'lucide-react';
 
 export function ProfilePage() {
   const { user, profile, refreshProfile } = useAuth();
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
+
+  usePageMeta(
+    t('profile.pageTitle', 'Profile & Preferences — Skill Setu'),
+    t('profile.subtitle', 'Manage your career targets, study pace, and competency portfolio.')
+  );
 
   const [fullName, setFullName] = useState(profile?.fullName || '');
   const [education, setEducation] = useState(profile?.education || '');
@@ -136,14 +142,14 @@ export function ProfilePage() {
   return (
     <div className="space-y-8 max-w-4xl mx-auto">
       <div>
-        <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C]">
-          Learner Settings
+        <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C] dark:text-orange-400">
+          {t('profile.eyebrow', 'Learner Settings')}
         </span>
         <h1 className="text-3xl font-serif font-bold text-foreground mt-1">
-          Profile &amp; Preferences
+          {t('profile.heading', 'Profile & Preferences')}
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Manage your career targets, study pace, and competency portfolio.
+          {t('profile.subtitle')}
         </p>
       </div>
 

@@ -210,6 +210,26 @@ export function CompetencyManagerPage() {
           </div>
 
           {activeTab === 'roles' && (
+            roles.length === 0 ? (
+              <Card>
+                <CardContent className="py-12 text-center space-y-3">
+                  <h3 className="font-serif text-lg font-bold text-foreground">No Career Roles Configured</h3>
+                  <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                    Create a benchmark career role to map required skills and proficiency weights.
+                  </p>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setFormError(null);
+                      setIsRoleModalOpen(true);
+                    }}
+                  >
+                    <Plus className="w-3.5 h-3.5 mr-1.5" />
+                    Add Career Role
+                  </Button>
+                </CardContent>
+              </Card>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {roles.map((role) => (
                 <Card key={role.id}>
@@ -265,6 +285,7 @@ export function CompetencyManagerPage() {
                 </Card>
               ))}
             </div>
+            )
           )}
 
           {activeTab === 'skills' && (

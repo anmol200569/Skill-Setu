@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Sparkles, X, Send, Bot, User, Loader2, ArrowRight, RotateCcw, AlertCircle } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { useTranslation } from 'react-i18next';
 import { MarkdownRenderer } from '../ui/MarkdownRenderer';
 
 interface ChatMessage {
@@ -15,6 +16,7 @@ const CONV_STORAGE_KEY = 'skill_setu_mentor_conv';
 
 export function AIChatDrawer() {
   const { profile } = useAuth();
+  const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -151,7 +153,7 @@ export function AIChatDrawer() {
           className="fixed bottom-6 right-6 z-40 flex items-center gap-2 rounded-full bg-[#C2410C] px-4 py-3 text-white shadow-lg hover:bg-[#9A3412] active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C] focus-visible:ring-offset-2"
         >
           <Sparkles className="w-5 h-5" />
-          <span className="text-sm font-semibold">Ask AI Mentor</span>
+          <span className="text-sm font-semibold">{t('mentor.button', 'Ask AI Mentor')}</span>
         </button>
       )}
 

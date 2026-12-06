@@ -5,6 +5,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useAuth } from '../context/AuthContext';
 import { isSupabaseConfigured, formatAuthError } from '../lib/supabase';
+import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../lib/usePageMeta';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
@@ -22,6 +24,12 @@ type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>;
 
 export function ResetPasswordPage() {
   const { updatePassword } = useAuth();
+  const { t } = useTranslation();
+
+  usePageMeta(
+    t('auth.resetPageTitle', 'Set New Password — Skill Setu'),
+    'Set a new password for your Skill Setu account.'
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);

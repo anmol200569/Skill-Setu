@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
+import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../../lib/usePageMeta';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
@@ -34,7 +36,13 @@ interface PathItem {
 }
 
 export function LearningPathPage() {
+  const { t } = useTranslation();
   const [learningPath, setLearningPath] = useState<any | null>(null);
+
+  usePageMeta(
+    t('learningPath.pageTitle', 'Roadmap — Skill Setu'),
+    t('learningPath.subtitle', 'Sequential course recommendations prioritized by your diagnostic skill gap scores.')
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -138,24 +146,24 @@ export function LearningPathPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Badge variant="default" className="text-xs">
-              Personalized Learning Path
+              {t('learningPath.badge', 'Personalized Roadmap')}
             </Badge>
             <span className="text-xs text-muted-foreground">
-              Total {learningPath?.totalEstimatedHours || 0} Hours
+              {t('learningPath.totalHours', 'Total')} {learningPath?.totalEstimatedHours || 0} {t('learningPath.hours', 'Hours')}
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-serif font-bold text-foreground">
-            Roadmap to {learningPath?.targetRoleTitle || 'Target Career'}
+            {t('learningPath.headingPrefix', 'Roadmap to')} {learningPath?.targetRoleTitle || 'Target Career'}
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-xl">
-            Sequential course recommendations prioritized by your diagnostic skill gap scores and enrolled courses.
+            {t('learningPath.subtitle')}
           </p>
         </div>
 
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full md:w-auto">
           <div className="sm:text-right w-full sm:w-auto">
-            <div className="text-xs text-muted-foreground">Path Completion</div>
-            <div className="text-2xl font-serif font-bold text-[#C2410C]">
+            <div className="text-xs text-muted-foreground">{t('learningPath.completion', 'Path Completion')}</div>
+            <div className="text-2xl font-serif font-bold text-[#C2410C] dark:text-orange-400">
               {overallPercent}% ({completedCount}/{courses.length})
             </div>
             <div className="w-32 mt-1">
@@ -170,8 +178,8 @@ export function LearningPathPage() {
             isLoading={isRegenerating}
             className="flex items-center gap-1.5"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-[#C2410C]" />
-            <span>Recalibrate</span>
+            <RefreshCw className="w-3.5 h-3.5 text-[#C2410C] dark:text-orange-400" />
+            <span>{t('learningPath.recalibrate', 'Recalibrate')}</span>
           </Button>
         </div>
       </div>

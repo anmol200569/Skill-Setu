@@ -89,10 +89,10 @@ export function Sidebar({ mode = 'learner' }: SidebarProps) {
             </p>
             <NavLink
               to={mode === 'admin' ? '/dashboard' : '/admin'}
-              className="inline-flex items-center gap-1 font-semibold text-[#C2410C] hover:underline text-xs"
+              className="inline-flex items-center gap-1 font-semibold text-[#C2410C] dark:text-orange-400 hover:underline text-xs"
             >
               <Shield className="w-3.5 h-3.5" />
-              <span>{mode === 'admin' ? 'Go to Learner Dashboard' : 'Open Admin Studio'}</span>
+              <span>{mode === 'admin' ? t('nav.learnerView', 'Go to Learner Dashboard') : t('nav.adminStudio', 'Open Admin Studio')}</span>
             </NavLink>
           </div>
         )}

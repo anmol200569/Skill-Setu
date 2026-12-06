@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { useTranslation } from 'react-i18next';
 import { SkillGapAnalysisResult } from '@skill-setu/shared';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
@@ -133,6 +134,7 @@ export function CompareRoleModal({
   onRoleSwitched
 }: CompareRoleModalProps) {
   const { refreshProfile } = useAuth();
+  const { t } = useTranslation();
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [selectedRoleId, setSelectedRoleId] = useState<string>('');
   const [baseAnalysis, setBaseAnalysis] = useState<SkillGapAnalysisResult | null>(null);
@@ -231,20 +233,20 @@ export function CompareRoleModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Compare Career Role Readiness"
+      title={t('compareRole.modalTitle', 'Compare Career Role Readiness')}
       className="max-w-3xl"
     >
       <div className="space-y-5">
         {/* Role Selector */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-secondary/50 border border-border">
           <div className="text-xs">
-            <span className="text-muted-foreground">Current Target Role:</span>
+            <span className="text-muted-foreground">{t('compareRole.currentTarget', 'Current Target Role')}:</span>
             <div className="font-semibold text-foreground text-sm mt-0.5">{activeTitle}</div>
           </div>
 
           <div className="flex-1 max-w-xs">
             <label htmlFor="compare-role-select" className="block text-[11px] font-semibold text-muted-foreground mb-1">
-              Compare Against Role
+              {t('compareRole.compareAgainst', 'Compare Against Role')}
             </label>
             <select
               id="compare-role-select"

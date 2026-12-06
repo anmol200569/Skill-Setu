@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../lib/usePageMeta';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
@@ -29,8 +31,14 @@ interface CourseResult {
 
 export function SearchPage() {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialQuery = searchParams.get('q') || '';
+
+  usePageMeta(
+    t('search.pageTitle', 'Search Courses & Skills — Skill Setu'),
+    t('search.metaDescription', 'Search verified diagnostic skills and free curated learning tracks across Skill Setu.')
+  );
 
   const [inputQuery, setInputQuery] = useState(initialQuery);
   const [skills, setSkills] = useState<SkillResult[]>([]);
@@ -86,14 +94,14 @@ export function SearchPage() {
   return (
     <div className="space-y-8">
       <div>
-        <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C]">
-          Platform Search
+        <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C] dark:text-orange-400">
+          {t('search.eyebrow', 'Platform Search')}
         </span>
         <h1 className="text-3xl font-serif font-bold text-foreground mt-1">
-          Search Courses &amp; Skills
+          {t('search.heading', 'Search Courses & Skills')}
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Find verified diagnostic skills and curated free courses across all 7 competency domains.
+          {t('search.subtitle', 'Find verified diagnostic skills and curated free courses across all 7 competency domains.')}
         </p>
       </div>
 
@@ -104,13 +112,13 @@ export function SearchPage() {
             type="search"
             value={inputQuery}
             onChange={(e) => setInputQuery(e.target.value)}
-            placeholder="Search by skill, topic, provider, or technology (e.g., React, SQL, Docker)..."
-            aria-label="Search courses and skills"
+            placeholder={t('search.placeholder', 'Search by skill, topic, provider, or technology (e.g., React, SQL, Docker)...')}
+            aria-label={t('search.heading', 'Search courses and skills')}
             className="w-full bg-secondary rounded-lg pl-9 pr-4 py-2 text-sm border border-border focus:outline-none focus:ring-2 focus:ring-[#C2410C]/60"
           />
         </div>
         <Button type="submit" size="sm" className="px-5 font-semibold">
-          Search
+          {t('search.button', 'Search')}
         </Button>
       </form>
 
@@ -118,14 +126,16 @@ export function SearchPage() {
         <Card>
           <CardContent className="py-14 text-center space-y-3">
             <Search className="w-10 h-10 text-muted-foreground mx-auto" />
-            <h2 className="font-serif text-xl font-bold text-foreground">Enter a skill or course keyword</h2>
+            <h2 className="font-serif text-xl font-bold text-foreground">
+              {t('search.emptyPromptTitle', 'Enter a skill or course keyword')}
+            </h2>
             <p className="text-xs text-muted-foreground max-w-md mx-auto">
-              Search for skills like TypeScript, System Design, or SQL, or discover free courses from freeCodeCamp, Microsoft Learn, Google Cloud, CS50, and NPTEL.
+              {t('search.emptyPromptDesc')}
             </p>
             <div className="pt-2">
               <Link to="/courses">
                 <Button variant="outline" size="sm">
-                  Browse All Courses
+                  {t('search.browseAll', 'Browse All Courses')}
                 </Button>
               </Link>
             </div>
@@ -147,7 +157,7 @@ export function SearchPage() {
             <p className="text-xs text-muted-foreground">{error}</p>
             <Button size="sm" variant="outline" onClick={() => runSearch(activeQuery)}>
               <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-              Retry
+              {t('common.retry', 'Try Again')}
             </Button>
           </CardContent>
         </Card>
@@ -156,15 +166,15 @@ export function SearchPage() {
           <CardContent className="py-14 text-center space-y-3">
             <BookOpen className="w-10 h-10 text-muted-foreground mx-auto" />
             <h2 className="font-serif text-xl font-bold text-foreground">
-              No results for &ldquo;{activeQuery}&rdquo;
+              {t('search.noResultsPrefix', 'No results for')} &ldquo;{activeQuery}&rdquo;
             </h2>
             <p className="text-xs text-muted-foreground max-w-md mx-auto">
-              Try a shorter keyword or explore the complete curated course catalogue.
+              {t('search.noResultsDesc')}
             </p>
             <div className="pt-2">
               <Link to="/courses">
                 <Button variant="outline" size="sm">
-                  Explore Course Catalogue
+                  {t('search.browseAll', 'Browse All Courses')}
                 </Button>
               </Link>
             </div>
@@ -176,8 +186,8 @@ export function SearchPage() {
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-serif font-bold text-xl text-foreground flex items-center gap-2">
-                <Target className="w-5 h-5 text-[#C2410C]" />
-                Matching Skills ({skills.length})
+                <Target className="w-5 h-5 text-[#C2410C] dark:text-orange-400" />
+                {t('search.matchingSkills', 'Matching Skills')} ({skills.length})
               </h2>
             </div>
 
@@ -201,15 +211,15 @@ export function SearchPage() {
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
                         <Link
                           to={`/courses?search=${encodeURIComponent(skill.name)}`}
-                          className="text-xs font-medium text-foreground/80 hover:text-[#C2410C] hover:underline"
+                          className="text-xs font-medium text-foreground/80 hover:text-[#C2410C] dark:hover:text-orange-400 hover:underline"
                         >
-                          Related Courses
+                          {t('search.relatedCourses', 'Related Courses')}
                         </Link>
                         <Link
                           to={user ? `/assessments?skillId=${skill.id}` : `/login`}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C] hover:underline"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C] dark:text-orange-400 hover:underline"
                         >
-                          <span>{user ? 'Take Assessment' : 'Sign in to Assess'}</span>
+                          <span>{user ? t('search.takeAssessment', 'Take Assessment') : t('search.signInToAssess', 'Sign in to Assess')}</span>
                           <ArrowRight className="w-3 h-3" />
                         </Link>
                       </div>
@@ -223,8 +233,8 @@ export function SearchPage() {
           {/* Matching Courses */}
           <section className="space-y-4">
             <h2 className="font-serif font-bold text-xl text-foreground flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-[#C2410C]" />
-              Matching Courses ({courses.length})
+              <BookOpen className="w-5 h-5 text-[#C2410C] dark:text-orange-400" />
+              {t('search.matchingCourses', 'Matching Courses')} ({courses.length})
             </h2>
 
             {courses.length === 0 ? (
@@ -236,10 +246,10 @@ export function SearchPage() {
                     <CardHeader className="pb-2">
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <Badge variant="outline" className="text-[10px]">{course.provider}</Badge>
-                        {course.isFree && <Badge variant="success">Free</Badge>}
+                        {course.isFree && <Badge variant="success">{t('common.free', 'Free')}</Badge>}
                       </div>
                       <CardTitle className="text-base font-serif line-clamp-2">
-                        <Link to={`/courses/${course.id}`} className="hover:text-[#C2410C] transition-colors">
+                        <Link to={`/courses/${course.id}`} className="hover:text-[#C2410C] dark:hover:text-orange-400 transition-colors">
                           {course.title}
                         </Link>
                       </CardTitle>
@@ -253,7 +263,7 @@ export function SearchPage() {
                         </span>
                         <Link
                           to={`/courses/${course.id}`}
-                          className="inline-flex items-center gap-1 font-semibold text-[#C2410C] hover:underline"
+                          className="inline-flex items-center gap-1 font-semibold text-[#C2410C] dark:text-orange-400 hover:underline"
                         >
                           <span>View</span>
                           <ArrowRight className="w-3 h-3" />

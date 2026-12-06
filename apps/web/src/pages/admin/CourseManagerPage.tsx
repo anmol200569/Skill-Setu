@@ -181,6 +181,36 @@ export function CourseManagerPage() {
             </Button>
           </CardContent>
         </Card>
+      ) : filtered.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center space-y-3">
+            <h3 className="font-serif text-lg font-bold text-foreground">
+              {courses.length === 0 ? 'No courses in library yet' : 'No courses match your search'}
+            </h3>
+            <p className="text-xs text-muted-foreground max-w-md mx-auto">
+              {courses.length === 0
+                ? 'Add curated technical courses to connect skills with verified learning tracks.'
+                : 'Try adjusting your filter or clearing the search box.'}
+            </p>
+            <div className="pt-1 flex justify-center gap-2">
+              {search && (
+                <Button size="sm" variant="outline" onClick={() => setSearch('')}>
+                  Clear Search
+                </Button>
+              )}
+              <Button
+                size="sm"
+                onClick={() => {
+                  setFormError(null);
+                  setIsModalOpen(true);
+                }}
+              >
+                <Plus className="w-3.5 h-3.5 mr-1.5" />
+                Add Learning Track
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       ) : (
         <div className="bg-card rounded-xl border border-border overflow-x-auto">
           <table className="w-full text-left text-xs min-w-[600px]">

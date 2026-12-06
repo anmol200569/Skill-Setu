@@ -70,13 +70,19 @@ export function Navbar({ mode = 'learner' }: NavbarProps) {
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/75">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-md focus:bg-[#C2410C] focus:px-3 focus:py-1.5 focus:text-xs focus:font-semibold focus:text-white focus:outline-none"
+      >
+        {t('nav.skipToContent', 'Skip to main content')}
+      </a>
       <div className="max-w-7xl mx-auto flex h-16 items-center justify-between px-3 sm:px-6 gap-2">
         {/* Left: Mobile Hamburger + Brand */}
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-label={mobileMenuOpen ? t('nav.closeMenu', 'Close navigation menu') : t('nav.openMenu', 'Open navigation menu')}
             aria-expanded={mobileMenuOpen}
             className="md:hidden p-1.5 sm:p-2 rounded-md border border-border hover:bg-muted text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C] shrink-0"
           >
@@ -89,7 +95,7 @@ export function Navbar({ mode = 'learner' }: NavbarProps) {
               <span className="font-serif text-base sm:text-xl font-bold tracking-tight text-foreground whitespace-nowrap leading-none">
                 Skill Setu
               </span>
-              <span className="hidden sm:block text-[10px] tracking-wider uppercase font-semibold text-[#C2410C] mt-0.5 whitespace-nowrap">
+              <span className="hidden sm:block text-[10px] tracking-wider uppercase font-semibold text-[#C2410C] dark:text-orange-400 mt-0.5 whitespace-nowrap">
                 AI Skill Intelligence
               </span>
             </div>
@@ -150,9 +156,9 @@ export function Navbar({ mode = 'learner' }: NavbarProps) {
           <button
             type="button"
             onClick={toggleTheme}
-            title="Toggle Light / Dark mode"
-            aria-label="Toggle Light or Dark mode"
-            className="p-2 rounded-md border border-border hover:bg-muted text-foreground transition-colors"
+            title={t('nav.toggleTheme', 'Toggle Light / Dark mode')}
+            aria-label={t('nav.toggleTheme', 'Toggle Light or Dark mode')}
+            className="p-2 rounded-md border border-border hover:bg-muted text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]"
           >
             <Sun className="w-4 h-4 hidden dark:block text-amber-400" />
             <Moon className="w-4 h-4 block dark:hidden text-foreground/80" />
@@ -245,7 +251,7 @@ export function Navbar({ mode = 'learner' }: NavbarProps) {
                 onClick={() => setMobileMenuOpen(false)}
                 className="block px-3 py-2 rounded-lg text-sm font-medium text-foreground hover:bg-muted"
               >
-                Home
+                {t('nav.home', 'Home')}
               </Link>
               <Link
                 to="/courses"
@@ -277,8 +283,8 @@ export function Navbar({ mode = 'learner' }: NavbarProps) {
               onClick={toggleLanguage}
               className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-md border border-border hover:bg-muted text-foreground"
             >
-              <Globe className="w-3.5 h-3.5 text-[#C2410C]" />
-              <span>{i18n.language === 'en' ? 'Switch to हिन्दी' : 'Switch to English'}</span>
+              <Globe className="w-3.5 h-3.5 text-[#C2410C] dark:text-orange-400" />
+              <span>{i18n.language === 'en' ? t('nav.switchToHi', 'Switch to हिन्दी') : t('nav.switchToEn', 'Switch to English')}</span>
             </button>
             {user && (
               <span className="text-xs text-muted-foreground truncate max-w-[160px]">{user.email}</span>

@@ -2,6 +2,8 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../../lib/usePageMeta';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Card';
@@ -36,8 +38,14 @@ interface CourseDetail {
 export function CourseDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
+  const { t } = useTranslation();
 
   const [course, setCourse] = useState<CourseDetail | null>(null);
+
+  usePageMeta(
+    course ? `${course.title} — Skill Setu` : t('courses.pageTitle', 'Course Details — Skill Setu'),
+    course?.description || t('courses.metaDescription')
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [inPath, setInPath] = useState(false);

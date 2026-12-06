@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { useTranslation } from 'react-i18next';
+import { usePageMeta } from '../../lib/usePageMeta';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
@@ -36,7 +38,13 @@ interface Course {
 
 export function CoursesPage() {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const [searchParams] = useSearchParams();
+
+  usePageMeta(
+    t('courses.pageTitle', 'Curated Course Catalogue — Skill Setu'),
+    t('courses.metaDescription', 'Browse 61+ curated free technical courses.')
+  );
   const initialSearch = searchParams.get('search') || '';
   const initialCourseId = searchParams.get('courseId') || '';
 
@@ -136,14 +144,14 @@ export function CoursesPage() {
     <div className="space-y-8">
       {/* Header */}
       <div>
-        <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C]">
-          Verified Learning Tracks
+        <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C] dark:text-orange-400">
+          {t('courses.eyebrow', 'Verified Learning Tracks')}
         </span>
         <h1 className="text-3xl font-serif font-bold text-foreground mt-1">
-          Curated Course Catalogue
+          {t('courses.heading', 'Curated Course Catalogue')}
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Zero-cost and industry-aligned tracks from Microsoft Learn, freeCodeCamp, NPTEL, CS50, and Google Cloud.
+          {t('courses.subtitle')}
         </p>
       </div>
 
@@ -185,20 +193,20 @@ export function CoursesPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by topic, skill (e.g. React, SQL, RAG), or provider..."
-              aria-label="Search courses"
+              placeholder={t('courses.searchPlaceholder', 'Search by topic, skill (e.g. React, SQL, RAG), or provider...')}
+              aria-label={t('courses.searchBtn', 'Search courses')}
               className="w-full bg-secondary rounded-lg pl-9 pr-4 py-2 text-sm border border-border focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
             />
           </div>
           <Button type="submit" size="sm" className="font-semibold px-4">
-            Search
+            {t('courses.searchBtn', 'Search')}
           </Button>
         </form>
 
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-border/60 text-xs">
           <div className="flex items-center gap-1.5 text-muted-foreground font-medium">
             <Filter className="w-3.5 h-3.5" />
-            <span>Filters:</span>
+            <span>{t('courses.filters', 'Filters:')}</span>
           </div>
 
           <select
@@ -207,10 +215,10 @@ export function CoursesPage() {
             onChange={(e) => setDifficultyFilter(e.target.value)}
             className="bg-secondary rounded-md px-2.5 py-1.5 border border-border text-xs focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
           >
-            <option value="all">All Difficulties</option>
-            <option value="Beginner">Beginner</option>
-            <option value="Intermediate">Intermediate</option>
-            <option value="Advanced">Advanced</option>
+            <option value="all">{t('courses.allDifficulties', 'All Difficulties')}</option>
+            <option value="Beginner">{t('common.beginner', 'Beginner')}</option>
+            <option value="Intermediate">{t('common.intermediate', 'Intermediate')}</option>
+            <option value="Advanced">{t('common.advanced', 'Advanced')}</option>
           </select>
 
           <select
@@ -219,7 +227,7 @@ export function CoursesPage() {
             onChange={(e) => setLanguageFilter(e.target.value)}
             className="bg-secondary rounded-md px-2.5 py-1.5 border border-border text-xs focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
           >
-            <option value="all">All Languages</option>
+            <option value="all">{t('courses.allLanguages', 'All Languages')}</option>
             <option value="English">English</option>
             <option value="Hindi">Hindi / Hinglish</option>
             <option value="Bilingual">Bilingual</option>
@@ -232,7 +240,7 @@ export function CoursesPage() {
               onChange={(e) => setFreeOnly(e.target.checked)}
               className="rounded accent-[#C2410C]"
             />
-            <span>Free Only</span>
+            <span>{t('courses.freeOnly', 'Free Only')}</span>
           </label>
         </div>
       </div>
