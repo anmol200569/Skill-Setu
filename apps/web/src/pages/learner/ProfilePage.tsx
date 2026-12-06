@@ -25,6 +25,7 @@ export function ProfilePage() {
     profile?.currentStatus || 'student'
   );
   const [currentRole, setCurrentRole] = useState(profile?.currentRole || '');
+  const [previousTraining, setPreviousTraining] = useState(profile?.previousTraining || '');
   const [targetRoleId, setTargetRoleId] = useState(profile?.targetRoleId || '');
   const [careerGoals, setCareerGoals] = useState(profile?.careerGoals || '');
   const [preferredLanguage, setPreferredLanguage] = useState<'en' | 'hi'>(
@@ -59,6 +60,7 @@ export function ProfilePage() {
         setExperienceYears(p.experienceYears ?? 0);
         setCurrentStatus(p.currentStatus || 'student');
         setCurrentRole(p.currentRole || '');
+        setPreviousTraining(p.previousTraining || '');
         setTargetRoleId(p.targetRoleId || rolesData?.[0]?.id || '');
         setCareerGoals(p.careerGoals || '');
         setPreferredLanguage(p.preferredLanguage || 'en');
@@ -95,15 +97,21 @@ export function ProfilePage() {
           experienceYears: Number(experienceYears),
           currentStatus,
           currentRole: currentRole.trim() || undefined,
+          previousTraining: previousTraining.trim(),
           targetRoleId: targetRoleId || undefined,
           careerGoals: careerGoals.trim() || undefined,
           preferredLanguage,
-          weeklyStudyHours: Number(weeklyStudyHours)
+          weeklyStudyHours: Number(weeklyStudyHours),
+          initialSkills: userSkills.map((us) => ({
+            skillId: us.skillId,
+            selfAssessedLevel: Number(us.selfAssessedLevel) || 1
+          }))
         })
       });
 
       i18n.changeLanguage(preferredLanguage);
       localStorage.setItem('skill_setu_lang', preferredLanguage);
+      await loadProfileData(false);
       await refreshProfile();
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3500);
@@ -211,11 +219,19 @@ export function ProfilePage() {
               </div>
               <Input
                 id="profile-current-role"
-                label="Current Title / Role"
+                label="Current Designation / Role"
                 value={currentRole}
                 onChange={(e) => setCurrentRole(e.target.value)}
               />
             </div>
+
+            <Input
+              id="profile-previous-training"
+              label="Previous Training & Certifications"
+              placeholder="e.g. Google Cloud Skills Boost, NPTEL Python, freeCodeCamp Responsive Web"
+              value={previousTraining}
+              onChange={(e) => setPreviousTraining(e.target.value)}
+            />
           </CardContent>
         </Card>
 
@@ -321,16 +337,37 @@ export function ProfilePage() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {userSkills.map((us) => (
-                  <div key={us.id} className="p-3 rounded-lg border border-border bg-secondary/30 flex items-center justify-between">
-                    <div>
-                      <div className="font-semibold text-xs text-foreground">{us.skillName}</div>
+                  <div key={us.id} className="p-3 rounded-lg border border-border bg-secondary/30 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-xs text-foreground truncate">{us.skillName}</div>
                       <div className="text-[11px] text-muted-foreground">
                         Self: {us.selfAssessedLevel}/5 {us.verifiedScore !== null ? `• Verified: ${us.verifiedScore}/5` : ''}
                       </div>
                     </div>
-                    <Badge variant={us.verifiedScore !== null ? 'success' : 'neutral'}>
-                      Level {us.effectiveScore}/5
-                    </Badge>
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <select
+                        aria-label={`Self rating for ${us.skillName}`}
+                        value={us.selfAssessedLevel}
+                        onChange={(e) => {
+                          const nextVal = parseInt(e.target.value, 10) || 1;
+                          setUserSkills((prev) =>
+                            prev.map((item) =>
+                              item.id === us.id ? { ...item, selfAssessedLevel: nextVal } : item
+                            )
+                          );
+                        }}
+                        className="bg-card border border-border rounded px-1.5 py-1 text-[11px]"
+                      >
+                        {[1, 2, 3, 4, 5].map((lvl) => (
+                          <option key={lvl} value={lvl}>
+                            Self {lvl}/5
+                          </option>
+                        ))}
+                      </select>
+                      <Badge variant={us.verifiedScore !== null ? 'success' : 'neutral'}>
+                        Eff {us.effectiveScore}/5
+                      </Badge>
+                    </div>
                   </div>
                 ))}
               </div>

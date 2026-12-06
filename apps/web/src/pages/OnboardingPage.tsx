@@ -56,6 +56,7 @@ export function OnboardingPage() {
   const [experienceYears, setExperienceYears] = useState(1);
   const [currentStatus, setCurrentStatus] = useState<'student' | 'job_seeker' | 'employed' | 'career_changer'>('student');
   const [currentRole, setCurrentRole] = useState('');
+  const [previousTraining, setPreviousTraining] = useState('');
 
   const [roles, setRoles] = useState<CareerRoleItem[]>([]);
   const [selectedRoleId, setSelectedRoleId] = useState('');
@@ -168,6 +169,7 @@ export function OnboardingPage() {
           experienceYears: Number(experienceYears),
           currentStatus,
           currentRole: currentRole || undefined,
+          previousTraining: previousTraining.trim() || undefined,
           targetRoleId: selectedRoleId,
           careerGoals: careerGoals || undefined,
           preferredLanguage,
@@ -292,12 +294,19 @@ export function OnboardingPage() {
                   onChange={(e) => setExperienceYears(parseInt(e.target.value, 10) || 0)}
                 />
                 <Input
-                  label="Current Role (if any)"
+                  label="Current Role / Designation (if any)"
                   placeholder="e.g. Junior Developer, Student Intern"
                   value={currentRole}
                   onChange={(e) => setCurrentRole(e.target.value)}
                 />
               </div>
+
+              <Input
+                label="Previous Training & Certifications (Optional)"
+                placeholder="e.g. CS50x, AWS Cloud Practitioner, Bootcamp, NPTEL Data Structures"
+                value={previousTraining}
+                onChange={(e) => setPreviousTraining(e.target.value)}
+              />
             </div>
           )}
 

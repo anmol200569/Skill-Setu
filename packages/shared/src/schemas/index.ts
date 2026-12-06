@@ -42,6 +42,7 @@ export const onboardingSchema = z.object({
   experienceYears: z.number().min(0).max(50),
   currentStatus: z.enum(['student', 'job_seeker', 'employed', 'career_changer']),
   currentRole: z.string().optional(),
+  previousTraining: z.string().max(1000).optional(),
   targetRoleId: z.string().min(1, 'Target career role is required'),
   careerGoals: z.string().optional(),
   preferredLanguage: z.enum(['en', 'hi']).default('en'),
@@ -95,6 +96,14 @@ export const createRoleSchema = z.object({
 // ==========================================
 // Assessment Schemas
 // ==========================================
+export const adaptiveNextQuestionSchema = z.object({
+  skillId: z.string().min(1, 'Skill is required'),
+  questionId: z.string().min(1, 'Question ID is required'),
+  selectedOptions: z.array(z.string()).default([]),
+  currentDifficulty: z.enum(['beginner', 'intermediate', 'advanced']).default('intermediate'),
+  seenQuestionIds: z.array(z.string()).default([]),
+});
+
 export const submitAssessmentSchema = z.object({
   skillId: z.string().min(1, 'Skill is required'),
   targetRoleId: z.string().optional(),
@@ -143,6 +152,20 @@ export const aiGeneratedQuizOutputSchema = z.object({
   quizTitle: z.string().min(3),
   description: z.string(),
   questions: z.array(aiGeneratedQuestionSchema).min(1),
+});
+
+export const updateQuizSchema = z.object({
+  title: z.string().min(3).max(150).optional(),
+  description: z.string().optional(),
+  isPublished: z.boolean().optional(),
+  difficulty: z.enum(['beginner', 'intermediate', 'advanced']).optional(),
+  questions: z
+    .array(
+      aiGeneratedQuestionSchema.extend({
+        id: z.string().optional(),
+      })
+    )
+    .optional(),
 });
 
 export const submitQuizAttemptSchema = z.object({

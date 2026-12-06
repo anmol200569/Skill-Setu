@@ -133,7 +133,9 @@ export async function getAdminAnalytics(req: Request, res: Response): Promise<vo
     totalAssessments,
     users,
     roles,
-    domains
+    domains,
+    enrollments,
+    quizAttemptsForMetrics
   ] = await Promise.all([
     prisma.user.count({ where: { role: 'learner' } }),
     prisma.quiz.count(),
@@ -158,11 +160,29 @@ export async function getAdminAnalytics(req: Request, res: Response): Promise<vo
       take: 200
     }),
     prisma.role.findMany({
-      include: { _count: { select: { profiles: true } } }
+      include: {
+        _count: { select: { profiles: true } },
+        skillsRequired: {
+          include: { skill: { include: { domain: true } } }
+        }
+      }
     }),
     prisma.domain.findMany({
       include: { _count: { select: { skills: true } } }
-    })
+    }),
+    Promise.resolve(
+      typeof (prisma as any).enrollment?.findMany === 'function'
+        ? prisma.enrollment.findMany({ select: { status: true } })
+        : []
+    ).catch(() => []),
+    Promise.resolve(
+      typeof (prisma as any).quizAttempt?.findMany === 'function'
+        ? prisma.quizAttempt.findMany({
+            select: { scorePercentage: true },
+            take: 500
+          })
+        : []
+    ).catch(() => [])
   ]);
 
   const popularRoles = roles
@@ -172,8 +192,27 @@ export async function getAdminAnalytics(req: Request, res: Response): Promise<vo
     }))
     .sort((a, b) => b.learnerCount - a.learnerCount);
 
+  // Track role-level demand per skill for emerging skill needs
+  const roleDemandBySkill = new Map<string, { domainName: string; roleDemandCount: number }>();
+  for (const role of roles) {
+    const roleReqs = (role as any).skillsRequired || [];
+    for (const reqItem of roleReqs) {
+      const skillName = reqItem.skill?.name;
+      const domainName = reqItem.skill?.domain?.name || 'General';
+      if (!skillName) continue;
+      const prev = roleDemandBySkill.get(skillName) || { domainName, roleDemandCount: 0 };
+      roleDemandBySkill.set(skillName, {
+        domainName,
+        roleDemandCount: prev.roleDemandCount + 1 + Math.min(3, role._count.profiles || 0)
+      });
+    }
+  }
+
   // Compute real readiness & gaps across learners who have a target role or userSkills
-  const skillGapFrequency = new Map<string, { count: number; totalGap: number }>();
+  const skillGapFrequency = new Map<
+    string,
+    { domainName: string; count: number; totalGap: number }
+  >();
   const domainLearnerSets = new Map<string, Set<string>>();
   const readinessScores: number[] = [];
 
@@ -209,8 +248,13 @@ export async function getAdminAnalytics(req: Request, res: Response): Promise<vo
       readinessScores.push(metrics.overallReadinessScore);
 
       for (const g of metrics.gaps) {
-        const prev = skillGapFrequency.get(g.skillName) || { count: 0, totalGap: 0 };
+        const prev = skillGapFrequency.get(g.skillName) || {
+          domainName: g.domainName,
+          count: 0,
+          totalGap: 0
+        };
         skillGapFrequency.set(g.skillName, {
+          domainName: g.domainName,
           count: prev.count + 1,
           totalGap: prev.totalGap + g.gap
         });
@@ -227,6 +271,24 @@ export async function getAdminAnalytics(req: Request, res: Response): Promise<vo
     .sort((a, b) => b.gapFrequency - a.gapFrequency)
     .slice(0, 8);
 
+  const emergingSkillNeeds = Array.from(skillGapFrequency.entries())
+    .map(([skillName, data]) => {
+      const avgGap = Number((data.totalGap / (data.count || 1)).toFixed(1));
+      const demandMeta = roleDemandBySkill.get(skillName);
+      const roleDemandCount = demandMeta?.roleDemandCount ?? 1;
+      const priorityIndex = Number((data.count * avgGap + roleDemandCount * 0.5).toFixed(1));
+      return {
+        skillName,
+        domainName: demandMeta?.domainName || data.domainName,
+        gapFrequency: data.count,
+        avgGap,
+        roleDemandCount,
+        priorityIndex
+      };
+    })
+    .sort((a, b) => b.priorityIndex - a.priorityIndex)
+    .slice(0, 6);
+
   const domainDistribution = domains.map((d) => ({
     domainName: d.name,
     skillCount: d._count.skills,
@@ -236,6 +298,27 @@ export async function getAdminAnalytics(req: Request, res: Response): Promise<vo
   const avgPlatformReadiness =
     readinessScores.length > 0
       ? Math.round(readinessScores.reduce((sum, s) => sum + s, 0) / readinessScores.length)
+      : null;
+
+  const totalEnrollments = enrollments.length;
+  const completedEnrollments = enrollments.filter((e: any) => e.status === 'completed').length;
+  const courseCompletionRate =
+    totalEnrollments > 0 ? Math.round((completedEnrollments / totalEnrollments) * 100) : null;
+
+  const avgQuizPerformance =
+    quizAttemptsForMetrics.length > 0
+      ? Math.round(
+          quizAttemptsForMetrics.reduce((sum: number, q: any) => sum + q.scorePercentage, 0) /
+            quizAttemptsForMetrics.length
+        )
+      : null;
+  const quizPassRate =
+    quizAttemptsForMetrics.length > 0
+      ? Math.round(
+          (quizAttemptsForMetrics.filter((q: any) => q.scorePercentage >= 70).length /
+            quizAttemptsForMetrics.length) *
+            100
+        )
       : null;
 
   const recentQuizLogs = await prisma.quizAttempt.findMany({
@@ -258,8 +341,14 @@ export async function getAdminAnalytics(req: Request, res: Response): Promise<vo
     totalQuizAttempts: totalAttempts,
     totalAssessmentsCompleted: totalAssessments,
     avgPlatformReadiness,
+    courseCompletionRate,
+    totalEnrollments,
+    completedEnrollments,
+    avgQuizPerformance,
+    quizPassRate,
     popularRoles,
     commonSkillGaps,
+    emergingSkillNeeds,
     domainDistribution,
     recentLearnerActivity
   });

@@ -9,7 +9,11 @@ import {
   evaluateQuizAttempt
 } from '../services/quizGenerator';
 import { generateQuizPdf } from '../services/quizExportService';
-import { quizGenerateInputSchema, submitQuizAttemptSchema } from '@skill-setu/shared';
+import {
+  quizGenerateInputSchema,
+  submitQuizAttemptSchema,
+  updateQuizSchema
+} from '@skill-setu/shared';
 
 import { AppError } from '../middleware/error';
 
@@ -228,19 +232,45 @@ export async function exportQuizPdfEndpoint(req: Request, res: Response): Promis
 
 export async function updateQuiz(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const { title, description, isPublished, difficulty } = req.body;
+  const validated = updateQuizSchema.parse(req.body);
 
   const quiz = await prisma.quiz.update({
     where: { id },
     data: {
-      ...(title ? { title } : {}),
-      ...(description ? { description } : {}),
-      ...(isPublished !== undefined ? { isPublished } : {}),
-      ...(difficulty ? { difficulty } : {})
+      ...(validated.title ? { title: validated.title } : {}),
+      ...(validated.description !== undefined ? { description: validated.description } : {}),
+      ...(validated.isPublished !== undefined ? { isPublished: validated.isPublished } : {}),
+      ...(validated.difficulty ? { difficulty: validated.difficulty as any } : {}),
+      ...(validated.questions ? { questionCount: validated.questions.length } : {})
     }
   });
 
-  res.json({ message: 'Quiz updated successfully', quiz });
+  if (validated.questions) {
+    await prisma.quizQuestion.deleteMany({ where: { quizId: id } });
+    for (let idx = 0; idx < validated.questions.length; idx++) {
+      const q = validated.questions[idx];
+      await prisma.quizQuestion.create({
+        data: {
+          quizId: id,
+          questionText: q.questionText,
+          type: q.type as any,
+          difficulty: q.difficulty as any,
+          options: q.options as any,
+          correctAnswers: q.correctAnswers as any,
+          explanation: q.explanation,
+          topicTag: q.topicTag,
+          orderIndex: idx
+        }
+      });
+    }
+  }
+
+  const updated = await prisma.quiz.findUnique({
+    where: { id },
+    include: { questions: { orderBy: { orderIndex: 'asc' } } }
+  });
+
+  res.json({ message: 'Quiz updated successfully', quiz: updated || quiz });
 }
 
 export async function deleteQuiz(req: Request, res: Response): Promise<void> {

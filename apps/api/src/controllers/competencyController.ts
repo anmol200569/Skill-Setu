@@ -175,21 +175,21 @@ export async function createRole(req: Request, res: Response): Promise<void> {
 
 export async function updateRole(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const { code, title, description, industryDemand, skills } = req.body;
+  const validated = createRoleSchema.partial().parse(req.body);
 
-  const role = await prisma.role.update({
+  await prisma.role.update({
     where: { id },
     data: {
-      ...(code ? { code } : {}),
-      ...(title ? { title } : {}),
-      ...(description ? { description } : {}),
-      ...(industryDemand ? { industryDemand } : {})
+      ...(validated.code ? { code: validated.code } : {}),
+      ...(validated.title ? { title: validated.title } : {}),
+      ...(validated.description ? { description: validated.description } : {}),
+      ...(validated.industryDemand ? { industryDemand: validated.industryDemand } : {})
     }
   });
 
-  if (skills && Array.isArray(skills)) {
+  if (validated.skills && Array.isArray(validated.skills)) {
     await prisma.roleSkillRequirement.deleteMany({ where: { roleId: id } });
-    for (const s of skills) {
+    for (const s of validated.skills) {
       await prisma.roleSkillRequirement.create({
         data: {
           roleId: id,
@@ -202,7 +202,18 @@ export async function updateRole(req: Request, res: Response): Promise<void> {
     }
   }
 
-  res.json({ message: 'Role updated successfully', role });
+  const updatedRole = await prisma.role.findUnique({
+    where: { id },
+    include: {
+      skillsRequired: {
+        include: {
+          skill: { include: { domain: true } }
+        }
+      }
+    }
+  });
+
+  res.json({ message: 'Role updated successfully', role: updatedRole });
 }
 
 export async function deleteRole(req: Request, res: Response): Promise<void> {

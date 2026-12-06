@@ -73,6 +73,8 @@ export function AdminDashboardPage() {
 
   const popularRoles = analytics.popularRoles || [];
   const commonGaps = analytics.commonSkillGaps || [];
+  const emergingSkills = analytics.emergingSkillNeeds || [];
+  const domainDistribution = analytics.domainDistribution || [];
   const recentActivity = analytics.recentLearnerActivity || [];
 
   return (
@@ -168,6 +170,117 @@ export function AdminDashboardPage() {
             <div className="w-10 h-10 rounded-full bg-[#C2410C]/10 text-[#C2410C] flex items-center justify-center">
               <TrendingUp className="w-5 h-5" />
             </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Secondary KPI Strip: Course Completion, Quiz Performance & Domain Coverage */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Card>
+          <CardContent className="p-5">
+            <div className="text-xs text-muted-foreground">Course Completion Rate</div>
+            <div className="text-2xl font-serif font-bold text-foreground mt-1">
+              {analytics.courseCompletionRate !== null && analytics.courseCompletionRate !== undefined
+                ? `${analytics.courseCompletionRate}%`
+                : 'No data yet'}
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-1">
+              {analytics.completedEnrollments ?? 0} of {analytics.totalEnrollments ?? 0} enrollments completed
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-5">
+            <div className="text-xs text-muted-foreground">Average Quiz Score</div>
+            <div className="text-2xl font-serif font-bold text-foreground mt-1">
+              {analytics.avgQuizPerformance !== null && analytics.avgQuizPerformance !== undefined
+                ? `${analytics.avgQuizPerformance}%`
+                : 'No data yet'}
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Pass rate (≥70%):{' '}
+              {analytics.quizPassRate !== null && analytics.quizPassRate !== undefined
+                ? `${analytics.quizPassRate}%`
+                : 'No attempts yet'}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-5">
+            <div className="text-xs text-muted-foreground">Quiz Submissions Logged</div>
+            <div className="text-2xl font-serif font-bold text-foreground mt-1">
+              {analytics.totalQuizAttempts ?? 0}
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Across {analytics.totalQuizzesGenerated ?? 0} published &amp; draft quizzes
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Workforce Competency Distribution & Emerging Skill Needs */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <Card className="lg:col-span-6">
+          <CardHeader>
+            <CardTitle className="text-base font-serif">
+              Workforce Domain Distribution
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {domainDistribution.length === 0 ? (
+              <div className="text-center py-6 text-xs text-muted-foreground">
+                No competency domains configured yet.
+              </div>
+            ) : (
+              domainDistribution.map((dom: any, idx: number) => (
+                <div
+                  key={idx}
+                  className="p-3 rounded-lg border border-border bg-secondary/30 flex items-center justify-between text-xs"
+                >
+                  <div>
+                    <div className="font-semibold text-foreground">{dom.domainName}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {dom.skillCount} tracked skills
+                    </div>
+                  </div>
+                  <Badge variant="neutral">{dom.learnerCount} Active Learners</Badge>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-6">
+          <CardHeader>
+            <CardTitle className="text-base font-serif">
+              Emerging Skill Needs
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {emergingSkills.length === 0 ? (
+              <div className="text-center py-6 text-xs text-muted-foreground">
+                No emerging skill demand signals yet. Learner assessments and role selections will surface rising gaps here.
+              </div>
+            ) : (
+              emergingSkills.map((item: any, idx: number) => (
+                <div
+                  key={idx}
+                  className="p-3 rounded-lg border border-border bg-secondary/30 flex items-center justify-between text-xs gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-foreground truncate">{item.skillName}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {item.domainName} • {item.gapFrequency} learner gap{item.gapFrequency === 1 ? '' : 's'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <Badge variant="outline">Demand Index {item.priorityIndex}</Badge>
+                  </div>
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
       </div>

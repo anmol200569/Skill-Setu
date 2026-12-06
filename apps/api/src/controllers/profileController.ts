@@ -1,7 +1,81 @@
 import { Request, Response } from 'express';
-import { prisma } from '../lib/prisma';
+import { getPrismaClient, prisma } from '../lib/prisma';
 import { onboardingSchema, profileUpdateSchema } from '@skill-setu/shared';
 import { clearSummaryCache } from '../services/gapAnalysisEngine';
+
+const memoryPreviousTraining = new Map<string, string>();
+
+async function readPreviousTraining(userId: string): Promise<string> {
+  if (memoryPreviousTraining.has(userId)) {
+    return memoryPreviousTraining.get(userId) || '';
+  }
+  try {
+    const rows = await getPrismaClient().$queryRaw<Array<{ previous_training: string }>>`
+      SELECT previous_training FROM profile_extras WHERE user_id = ${userId} LIMIT 1
+    `;
+    const val = rows?.[0]?.previous_training || '';
+    memoryPreviousTraining.set(userId, val);
+    return val;
+  } catch {
+    return memoryPreviousTraining.get(userId) || '';
+  }
+}
+
+async function savePreviousTraining(userId: string, previousTraining: string): Promise<void> {
+  memoryPreviousTraining.set(userId, previousTraining);
+  try {
+    await getPrismaClient().$executeRaw`
+      INSERT INTO profile_extras (user_id, previous_training, updated_at)
+      VALUES (${userId}, ${previousTraining}, NOW())
+      ON CONFLICT (user_id)
+      DO UPDATE SET previous_training = ${previousTraining}, updated_at = NOW()
+    `;
+  } catch {
+    // Fail open when optional profile_extras table has not been applied yet
+  }
+}
+
+async function syncUserSkillSelfRatings(
+  userId: string,
+  skillsInput?: Array<{ skillId: string; selfAssessedLevel: number }>
+): Promise<void> {
+  if (!skillsInput || skillsInput.length === 0) return;
+
+  for (const item of skillsInput) {
+    const existing = await prisma.userSkill.findUnique({
+      where: {
+        userId_skillId: {
+          userId,
+          skillId: item.skillId
+        }
+      }
+    });
+
+    const effectiveScore =
+      existing?.verifiedScore != null
+        ? Number((0.4 * item.selfAssessedLevel + 0.6 * existing.verifiedScore).toFixed(2))
+        : item.selfAssessedLevel;
+
+    await prisma.userSkill.upsert({
+      where: {
+        userId_skillId: {
+          userId,
+          skillId: item.skillId
+        }
+      },
+      update: {
+        selfAssessedLevel: item.selfAssessedLevel,
+        effectiveScore
+      },
+      create: {
+        userId,
+        skillId: item.skillId,
+        selfAssessedLevel: item.selfAssessedLevel,
+        effectiveScore
+      }
+    });
+  }
+}
 
 export async function getProfile(req: Request, res: Response): Promise<void> {
   const userId = req.user!.id;
@@ -19,13 +93,16 @@ export async function getProfile(req: Request, res: Response): Promise<void> {
     }
   });
 
-  const userSkills = await prisma.userSkill.findMany({
-    where: { userId },
-    include: { skill: true }
-  });
+  const [userSkills, previousTraining] = await Promise.all([
+    prisma.userSkill.findMany({
+      where: { userId },
+      include: { skill: true }
+    }),
+    readPreviousTraining(userId)
+  ]);
 
   res.json({
-    profile,
+    profile: profile ? { ...profile, previousTraining } : profile,
     userSkills: userSkills.map((s) => ({
       id: s.id,
       userId: s.userId,
@@ -76,48 +153,21 @@ export async function submitOnboarding(req: Request, res: Response): Promise<voi
   });
 
   // Save initial self-assessed skills while preserving any verified diagnostic scores
-  if (validated.initialSkills && validated.initialSkills.length > 0) {
-    for (const item of validated.initialSkills) {
-      const existing = await prisma.userSkill.findUnique({
-        where: {
-          userId_skillId: {
-            userId,
-            skillId: item.skillId
-          }
-        }
-      });
+  await syncUserSkillSelfRatings(userId, validated.initialSkills);
 
-      const effectiveScore =
-        existing?.verifiedScore != null
-          ? Number((0.4 * item.selfAssessedLevel + 0.6 * existing.verifiedScore).toFixed(2))
-          : item.selfAssessedLevel;
-
-      await prisma.userSkill.upsert({
-        where: {
-          userId_skillId: {
-            userId,
-            skillId: item.skillId
-          }
-        },
-        update: {
-          selfAssessedLevel: item.selfAssessedLevel,
-          effectiveScore
-        },
-        create: {
-          userId,
-          skillId: item.skillId,
-          selfAssessedLevel: item.selfAssessedLevel,
-          effectiveScore
-        }
-      });
-    }
+  let previousTraining: string;
+  if (validated.previousTraining !== undefined) {
+    previousTraining = validated.previousTraining.trim();
+    await savePreviousTraining(userId, previousTraining);
+  } else {
+    previousTraining = await readPreviousTraining(userId);
   }
 
   clearSummaryCache();
 
   res.status(200).json({
     message: 'Onboarding completed successfully',
-    profile
+    profile: { ...profile, previousTraining }
   });
 }
 
@@ -155,10 +205,20 @@ export async function updateProfile(req: Request, res: Response): Promise<void> 
     }
   });
 
+  await syncUserSkillSelfRatings(userId, validated.initialSkills);
+
+  let previousTraining: string;
+  if (validated.previousTraining !== undefined) {
+    previousTraining = validated.previousTraining.trim();
+    await savePreviousTraining(userId, previousTraining);
+  } else {
+    previousTraining = await readPreviousTraining(userId);
+  }
+
   clearSummaryCache();
 
   res.json({
     message: 'Profile updated successfully',
-    profile
+    profile: { ...profile, previousTraining }
   });
 }

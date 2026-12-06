@@ -14,7 +14,10 @@ import {
   AlertCircle,
   Loader2,
   RefreshCw,
-  HelpCircle
+  HelpCircle,
+  TrendingUp,
+  TrendingDown,
+  ArrowRight
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -55,9 +58,20 @@ export function AssessmentsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [pageError, setPageError] = useState<string | null>(null);
 
-  // Active Assessment State
+  // Active Assessment State (Adaptive Flow)
   const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [isAdaptiveMode, setIsAdaptiveMode] = useState(false);
+  const [questionSource, setQuestionSource] = useState<'llm' | 'seeded_bank'>('seeded_bank');
+  const [totalAdaptiveTarget, setTotalAdaptiveTarget] = useState(5);
+  const [currentDifficulty, setCurrentDifficulty] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate');
+  const [adaptationNotice, setAdaptationNotice] = useState<{
+    direction: 'up' | 'down';
+    wasCorrect: boolean;
+    nextDifficulty: string;
+    explanation: string;
+  } | null>(null);
+  const [isAdvancingAdaptive, setIsAdvancingAdaptive] = useState(false);
   const [isLoadingQuestions, setIsLoadingQuestions] = useState(false);
   const [questionsError, setQuestionsError] = useState<string | null>(null);
   const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
@@ -72,6 +86,7 @@ export function AssessmentsPage() {
     setQuestions([]);
     setQuestionsError(null);
     setSubmitError(null);
+    setAdaptationNotice(null);
     setCurrentQuestionIdx(0);
     setSelectedAnswers({});
     setAssessmentResult(null);
@@ -79,8 +94,22 @@ export function AssessmentsPage() {
     setIsModalOpen(true);
 
     try {
-      const q = await apiClient<Question[]>(`/assessment/questions/${skill.id}`);
-      setQuestions(q || []);
+      const res = await apiClient<any>(`/assessment/questions/${skill.id}?mode=adaptive`);
+      if (Array.isArray(res)) {
+        setIsAdaptiveMode(false);
+        setQuestionSource('seeded_bank');
+        setQuestions(res);
+        setCurrentDifficulty((res[0]?.difficulty as any) || 'intermediate');
+      } else if (res?.initialQuestion) {
+        setIsAdaptiveMode(true);
+        setQuestionSource(res.source || 'seeded_bank');
+        setCurrentDifficulty(res.initialDifficulty || 'intermediate');
+        setTotalAdaptiveTarget(Math.min(5, Math.max(1, res.totalAvailable || 5)));
+        setQuestions([res.initialQuestion]);
+      } else {
+        setIsAdaptiveMode(false);
+        setQuestions(res?.questions || []);
+      }
     } catch (err: any) {
       setQuestionsError(err.message || 'Failed to load diagnostic questions for this skill.');
     } finally {
@@ -141,11 +170,12 @@ export function AssessmentsPage() {
     }
   };
 
-  const submitTest = async () => {
+  const submitTest = async (explicitAnswers?: Record<string, string[]>) => {
     if (!activeSkill) return;
+    const answersMap = explicitAnswers || selectedAnswers;
     const answersPayload = questions.map((q) => ({
       questionId: q.id,
-      selectedOptions: selectedAnswers[q.id] || []
+      selectedOptions: answersMap[q.id] || []
     }));
 
     const hasAnySelection = answersPayload.some((a) => a.selectedOptions.length > 0);
@@ -179,6 +209,57 @@ export function AssessmentsPage() {
       setSubmitError(err.message || 'Failed to submit assessment. Please try again.');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleAdaptiveAdvance = async () => {
+    if (!activeSkill) return;
+    const currentQ = questions[currentQuestionIdx];
+    if (!currentQ) return;
+
+    const currentSelections = selectedAnswers[currentQ.id] || [];
+    if (currentSelections.length === 0) {
+      setSubmitError('Please select an answer before proceeding.');
+      return;
+    }
+
+    if (questions.length >= totalAdaptiveTarget) {
+      await submitTest();
+      return;
+    }
+
+    setIsAdvancingAdaptive(true);
+    setSubmitError(null);
+    try {
+      const nextStep = await apiClient<any>('/assessment/adaptive/next', {
+        method: 'POST',
+        body: JSON.stringify({
+          skillId: activeSkill.id,
+          questionId: currentQ.id,
+          selectedOptions: currentSelections,
+          currentDifficulty,
+          seenQuestionIds: questions.map((q) => q.id)
+        })
+      });
+
+      setCurrentDifficulty(nextStep.nextDifficulty || currentDifficulty);
+      setAdaptationNotice({
+        direction: nextStep.direction === 'up' ? 'up' : 'down',
+        wasCorrect: Boolean(nextStep.isCorrect),
+        nextDifficulty: nextStep.nextDifficulty || currentDifficulty,
+        explanation: nextStep.explanation || ''
+      });
+
+      if (nextStep.nextQuestion) {
+        setQuestions((prev) => [...prev, nextStep.nextQuestion]);
+        setCurrentQuestionIdx((prev) => prev + 1);
+      } else {
+        await submitTest();
+      }
+    } catch (err: any) {
+      setSubmitError(err.message || 'Could not load next adaptive question.');
+    } finally {
+      setIsAdvancingAdaptive(false);
     }
   };
 
@@ -432,11 +513,72 @@ export function AssessmentsPage() {
             </Button>
           </div>
         ) : (
-          <div className="space-y-6 py-2">
-            <div className="flex items-center justify-between text-xs text-muted-foreground border-b border-border pb-2">
-              <span>Question {currentQuestionIdx + 1} of {questions.length}</span>
-              <span className="capitalize">{questions[currentQuestionIdx].difficulty}</span>
+          <div className="space-y-5 py-2">
+            {/* Progress Bar & Adaptive Difficulty Header */}
+            <div className="space-y-2 border-b border-border pb-3">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="font-semibold text-foreground">
+                  Question {currentQuestionIdx + 1} of{' '}
+                  {isAdaptiveMode ? totalAdaptiveTarget : questions.length}
+                </span>
+                <div className="flex items-center gap-2">
+                  {questionSource === 'llm' && (
+                    <Badge variant="outline" className="text-[10px]">
+                      AI Generated
+                    </Badge>
+                  )}
+                  <Badge
+                    variant={
+                      (questions[currentQuestionIdx].difficulty || currentDifficulty) === 'advanced'
+                        ? 'high'
+                        : (questions[currentQuestionIdx].difficulty || currentDifficulty) === 'beginner'
+                          ? 'success'
+                          : 'neutral'
+                    }
+                    className="capitalize text-[10px]"
+                  >
+                    {questions[currentQuestionIdx].difficulty || currentDifficulty}
+                  </Badge>
+                </div>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+                <div
+                  className="h-full bg-[#C2410C] transition-all duration-300"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        ((currentQuestionIdx + 1) /
+                          (isAdaptiveMode ? totalAdaptiveTarget : questions.length)) *
+                          100
+                      )
+                    )}%`
+                  }}
+                />
+              </div>
             </div>
+
+            {adaptationNotice && isAdaptiveMode && (
+              <div
+                className={`p-2.5 rounded-lg border text-[11px] flex items-start gap-2 ${
+                  adaptationNotice.wasCorrect
+                    ? 'bg-green-500/5 border-green-500/20 text-green-700 dark:text-green-400'
+                    : 'bg-amber-500/5 border-amber-500/20 text-amber-700 dark:text-amber-400'
+                }`}
+              >
+                {adaptationNotice.direction === 'up' ? (
+                  <TrendingUp className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                ) : (
+                  <TrendingDown className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <span className="font-semibold">
+                    Previous answer {adaptationNotice.wasCorrect ? 'correct' : 'incorrect'} — next difficulty adapted to{' '}
+                    <span className="capitalize">{adaptationNotice.nextDifficulty}</span>.
+                  </span>
+                </div>
+              </div>
+            )}
 
             {submitError && (
               <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 text-xs flex items-center gap-2">
@@ -483,31 +625,61 @@ export function AssessmentsPage() {
             </div>
 
             <div className="flex items-center justify-between pt-4 border-t border-border">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={currentQuestionIdx === 0}
-                onClick={() => setCurrentQuestionIdx((prev) => Math.max(0, prev - 1))}
-              >
-                Previous
-              </Button>
-
-              {currentQuestionIdx < questions.length - 1 ? (
-                <Button
-                  size="sm"
-                  onClick={() => setCurrentQuestionIdx((prev) => Math.min(questions.length - 1, prev + 1))}
-                >
-                  Next Question
-                </Button>
+              {isAdaptiveMode ? (
+                <>
+                  <span className="text-[11px] text-muted-foreground">
+                    Adaptive diagnostic adjusts difficulty as you answer
+                  </span>
+                  {questions.length >= totalAdaptiveTarget ? (
+                    <Button
+                      size="sm"
+                      onClick={() => submitTest()}
+                      isLoading={isSubmitting}
+                      className="font-semibold shadow-md"
+                    >
+                      Finish &amp; Calculate Proficiency
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      onClick={handleAdaptiveAdvance}
+                      isLoading={isAdvancingAdaptive}
+                      className="font-semibold flex items-center gap-1.5"
+                    >
+                      <span>Check &amp; Next Question</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Button>
+                  )}
+                </>
               ) : (
-                <Button
-                  size="sm"
-                  onClick={submitTest}
-                  isLoading={isSubmitting}
-                  className="font-semibold shadow-md"
-                >
-                  Submit Assessment
-                </Button>
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={currentQuestionIdx === 0}
+                    onClick={() => setCurrentQuestionIdx((prev) => Math.max(0, prev - 1))}
+                  >
+                    Previous
+                  </Button>
+
+                  {currentQuestionIdx < questions.length - 1 ? (
+                    <Button
+                      size="sm"
+                      onClick={() => setCurrentQuestionIdx((prev) => Math.min(questions.length - 1, prev + 1))}
+                    >
+                      Next Question
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      onClick={() => submitTest()}
+                      isLoading={isSubmitting}
+                      className="font-semibold shadow-md"
+                    >
+                      Submit Assessment
+                    </Button>
+                  )}
+                </>
               )}
             </div>
           </div>

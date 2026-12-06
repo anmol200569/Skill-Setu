@@ -16,6 +16,7 @@ export interface UserProfile {
   experienceYears: number;
   currentStatus: 'student' | 'job_seeker' | 'employed' | 'career_changer';
   currentRole?: string | null;
+  previousTraining?: string | null;
   targetRoleId?: string | null;
   targetRoleName?: string | null;
   careerGoals?: string | null;
@@ -256,10 +257,24 @@ export interface LearnerDashboardStats {
 export interface AdminAnalyticsStats {
   totalLearners: number;
   totalQuizzesGenerated: number;
+  totalQuizAttempts: number;
   totalAssessmentsCompleted: number;
-  avgPlatformReadiness: number;
+  avgPlatformReadiness: number | null;
+  courseCompletionRate: number | null;
+  totalEnrollments: number;
+  completedEnrollments: number;
+  avgQuizPerformance: number | null;
+  quizPassRate: number | null;
   popularRoles: { roleTitle: string; learnerCount: number }[];
   commonSkillGaps: { skillName: string; gapFrequency: number; avgGap: number }[];
+  emergingSkillNeeds: {
+    skillName: string;
+    domainName: string;
+    gapFrequency: number;
+    avgGap: number;
+    roleDemandCount: number;
+    priorityIndex: number;
+  }[];
   domainDistribution: { domainName: string; skillCount: number; learnerCount: number }[];
   recentLearnerActivity: {
     id: string;

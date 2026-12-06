@@ -1,5 +1,9 @@
 import { prisma } from '../lib/prisma';
 import { Course, CourseRecommendation, LearningPath, SkillGapItem } from '@skill-setu/shared';
+import {
+  computeLexicalCosineSimilarity,
+  computeSemanticSimilarity
+} from './embeddingService';
 
 export interface RecommendationPreferences {
   preferredLanguage?: 'en' | 'hi';
@@ -7,16 +11,49 @@ export interface RecommendationPreferences {
   freeOnly?: boolean;
 }
 
+const DIFFICULTY_STEP_ORDER: Record<string, number> = {
+  Beginner: 1,
+  'All Levels': 2,
+  Intermediate: 3,
+  Advanced: 4
+};
+
+function computeLevelFitScore(courseDifficulty: string, currentLevel: number): {
+  points: number;
+  fitLabel: string;
+} {
+  if (courseDifficulty === 'All Levels') {
+    return { points: 12, fitLabel: 'accessible at all proficiency levels' };
+  }
+  if (courseDifficulty === 'Beginner') {
+    if (currentLevel <= 2.4) return { points: 15, fitLabel: 'ideal Beginner entry fit' };
+    if (currentLevel <= 3.3) return { points: 9, fitLabel: 'good refresher foundation' };
+    return { points: 4, fitLabel: 'introductory scope' };
+  }
+  if (courseDifficulty === 'Intermediate') {
+    if (currentLevel >= 1.8 && currentLevel <= 3.7) {
+      return { points: 15, fitLabel: 'well-matched Intermediate level fit' };
+    }
+    if (currentLevel < 1.8) return { points: 8, fitLabel: 'step-up Intermediate challenge' };
+    return { points: 9, fitLabel: 'solid Intermediate consolidation' };
+  }
+  // Advanced
+  if (currentLevel >= 3.0) return { points: 15, fitLabel: 'strong Advanced mastery fit' };
+  if (currentLevel >= 2.2) return { points: 8, fitLabel: 'stretch Advanced topic' };
+  return { points: 2, fitLabel: 'advanced capstone (take after basics)' };
+}
+
 export function calculateCourseMatchScore(
   course: Course,
   topGaps: SkillGapItem[],
-  preferences?: RecommendationPreferences
-): { score: number; matchedGap: SkillGapItem | null; reason: string } {
+  preferences?: RecommendationPreferences,
+  precomputedSemanticSimilarity?: number
+): { score: number; matchedGap: SkillGapItem | null; reason: string; semanticScore: number } {
   let score = 0;
   let primaryMatchedGap: SkillGapItem | null = null;
   const courseSkills = (course.skillsCovered || []).map((s) => s.toLowerCase());
 
-  // Check overlap with gaps using canonical skillCode first, with skillId/skillName fallback
+  // 1. Direct skill match & gap size weight (up to 45 pts)
   for (let i = 0; i < topGaps.length; i++) {
     const gap = topGaps[i];
     const skillNameLower = gap.skillName.toLowerCase();
@@ -35,43 +72,82 @@ export function calculateCourseMatchScore(
     if (isMatch) {
       if (!primaryMatchedGap) {
         primaryMatchedGap = gap;
-        // Priority weight
-        if (gap.priority === 'critical') score += 50;
-        else if (gap.priority === 'high') score += 40;
-        else score += 25;
+        const basePriority =
+          gap.priority === 'critical' ? 35 : gap.priority === 'high' ? 28 : 20;
+        const gapSizeBoost = Math.min(12, Math.round(Math.max(0.5, gap.gap) * 4));
+        score += basePriority + gapSizeBoost;
       } else {
-        score += 15; // Additional gap addressed
+        score += 10; // Additional gap addressed
       }
     }
   }
 
-  // Preference boosts
+  // 2. Semantic similarity score (up to 20 pts; uses Gemini embedding similarity when provided, else lexical fallback)
+  const targetGapForSemantics = primaryMatchedGap || topGaps[0];
+  let semanticSim = precomputedSemanticSimilarity;
+  if (semanticSim === undefined) {
+    if (targetGapForSemantics) {
+      const gapText = `${targetGapForSemantics.skillName} ${targetGapForSemantics.domainName}`;
+      const courseText = `${course.title} ${course.description} ${(course.skillsCovered || []).join(' ')}`;
+      semanticSim = computeLexicalCosineSimilarity(gapText, courseText);
+    } else {
+      semanticSim = 0;
+    }
+  }
+  const semanticPoints = Math.round(Math.max(0, Math.min(1, semanticSim)) * 20);
+  score += semanticPoints;
+
+  // 3. Level fit score (up to 15 pts)
+  const levelBaseline = primaryMatchedGap?.currentLevel ?? 2.0;
+  const levelFit = computeLevelFitScore(course.difficulty, levelBaseline);
+  score += levelFit.points;
+
+  // 4. Learner preferences: language, cost, weekly study hours & quality (up to 20 pts)
   if (preferences?.preferredLanguage) {
     const courseLang = (course.language || '').toLowerCase();
     const prefLang = preferences.preferredLanguage.toLowerCase();
-    if (courseLang.includes(prefLang) || courseLang.includes('bilingual') || prefLang === 'en') {
-      score += 15;
+    if (
+      (prefLang === 'hi' && (courseLang.includes('hindi') || courseLang.includes('bilingual'))) ||
+      (prefLang === 'en' && (courseLang.includes('english') || courseLang.includes('bilingual')))
+    ) {
+      score += 6;
     }
+  } else {
+    score += 4;
   }
 
   if (course.isFree) {
-    score += 10;
+    score += preferences?.freeOnly ? 8 : 5;
   }
 
   if (course.rating && course.rating >= 4.7) {
-    score += 10;
+    score += 5;
+  }
+
+  const weeklyHours = Math.max(1, preferences?.weeklyStudyHours || 10);
+  const weeksToFinish = Math.max(1, Math.ceil(course.estimatedHours / weeklyHours));
+  if (course.estimatedHours <= weeklyHours * 4) {
+    score += 4;
+  } else {
+    score += 1;
   }
 
   const normalizedScore = Math.min(100, Math.max(10, score));
 
+  const paceNote =
+    weeksToFinish === 1
+      ? `completable within ~1 week at ${weeklyHours} hrs/wk`
+      : `~${weeksToFinish} weeks at ${weeklyHours} hrs/wk`;
+
   const reason = primaryMatchedGap
-    ? `Directly bridges your ${primaryMatchedGap.priority} skill gap in ${primaryMatchedGap.skillName} (Current: ${primaryMatchedGap.currentLevel}/5, Required: ${primaryMatchedGap.requiredLevel}/5).`
-    : `Strengthens core competency foundation with hands-on practice from ${course.provider}.`;
+    ? `Bridges your ${primaryMatchedGap.priority} skill gap in ${primaryMatchedGap.skillName} (${primaryMatchedGap.currentLevel}/5 -> ${primaryMatchedGap.requiredLevel}/5), offers an ${levelFit.fitLabel}, and is ${paceNote}.`
+    : `Builds relevant ${course.difficulty} competency from ${course.provider} (${paceNote}).`;
 
   return {
     score: normalizedScore,
     matchedGap: primaryMatchedGap,
-    reason
+    reason,
+    semanticScore: Number(semanticSim.toFixed(2))
   };
 }
 
@@ -115,31 +191,46 @@ export async function getPersonalizedRecommendations(
     };
   });
 
-  const recommendations: CourseRecommendation[] = [];
+  const gapQueryText = gaps
+    .slice(0, 4)
+    .map((g) => `${g.skillName} (${g.domainName})`)
+    .join(', ');
 
-  for (const course of formattedCourses) {
-    const { score, matchedGap, reason } = calculateCourseMatchScore(
-      course,
-      gaps,
-      {
-        preferredLanguage: (profile?.preferredLanguage as any) || 'en',
-        weeklyStudyHours: profile?.weeklyStudyHours || 10
+  const preferences: RecommendationPreferences = {
+    preferredLanguage: (profile?.preferredLanguage as any) || 'en',
+    weeklyStudyHours: profile?.weeklyStudyHours || 10
+  };
+
+  // Evaluate semantic similarity (cached Gemini embeddings with deterministic fallback) for candidate courses
+  const scoredCourses = await Promise.all(
+    formattedCourses.map(async (course) => {
+      let semanticSim: number | undefined;
+      if (gapQueryText) {
+        const courseText = `${course.title}. ${course.description} Skills: ${course.skillsCovered.join(', ')}`;
+        const sem = await computeSemanticSimilarity(gapQueryText, courseText);
+        semanticSim = sem.similarity;
       }
-    );
 
-    if (score >= 25) {
+      const result = calculateCourseMatchScore(course, gaps, preferences, semanticSim);
+      return { course, ...result };
+    })
+  );
+
+  const recommendations: CourseRecommendation[] = [];
+  for (const item of scoredCourses) {
+    if (item.score >= 25) {
       recommendations.push({
-        course,
-        matchScore: score,
-        matchedSkills: course.skillsCovered,
-        gapAddressed: matchedGap ? matchedGap.skillName : 'General Competency',
-        recommendationReason: reason,
+        course: item.course,
+        matchScore: item.score,
+        matchedSkills: item.course.skillsCovered,
+        gapAddressed: item.matchedGap ? item.matchedGap.skillName : 'General Competency',
+        recommendationReason: item.reason,
         order: 0
       });
     }
   }
 
-  // Sort by match score descending
+  // Sort top candidates by overall matchScore descending
   recommendations.sort((a, b) => b.matchScore - a.matchScore);
 
   const topRecs = recommendations.slice(0, limit);
@@ -148,6 +239,24 @@ export async function getPersonalizedRecommendations(
   });
 
   return topRecs;
+}
+
+/**
+ * Orders learning path courses progressively from Beginner -> All Levels -> Intermediate -> Advanced
+ * so learners follow a structured progression sequence.
+ */
+export function sortRecommendationsBeginnerToAdvanced(
+  recs: CourseRecommendation[]
+): CourseRecommendation[] {
+  return [...recs]
+    .sort((a, b) => {
+      const rankA = DIFFICULTY_STEP_ORDER[a.course.difficulty] ?? 3;
+      const rankB = DIFFICULTY_STEP_ORDER[b.course.difficulty] ?? 3;
+      if (rankA !== rankB) return rankA - rankB;
+      if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+      return a.course.estimatedHours - b.course.estimatedHours;
+    })
+    .map((rec, idx) => ({ ...rec, order: idx + 1 }));
 }
 
 export async function generateLearningPath(
@@ -159,7 +268,8 @@ export async function generateLearningPath(
     where: { id: targetRoleId }
   });
 
-  const recommendations = await getPersonalizedRecommendations(userId, gaps, 5);
+  const rawRecommendations = await getPersonalizedRecommendations(userId, gaps, 5);
+  const recommendations = sortRecommendationsBeginnerToAdvanced(rawRecommendations);
 
   let totalEstimatedHours = 0;
   for (const r of recommendations) {
