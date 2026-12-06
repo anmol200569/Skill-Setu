@@ -119,8 +119,8 @@ Copy `.env.example` to `.env` at the repo root (do **not** commit real credentia
    ```
    Populate your **DEV** Supabase, PostgreSQL, and Gemini keys.
 
-3. **Generate Prisma client & seed the database:**
-   *(If deploying to Supabase without `prisma migrate`, run the SQL in `apps/api/prisma/migrations/20261011000000_init/migration.sql` in the Supabase SQL Editor.)*
+3. **Generate Prisma client, create rate-limit table & seed the database:**
+   *(Before deploying, you **must** run the SQL in [docs/sql/rate_limit_counters.sql](docs/sql/rate_limit_counters.sql) in the Supabase SQL Editor / PostgreSQL to create the persistent `rate_limit_counters` table. If deploying to Supabase without `prisma migrate`, also run `apps/api/prisma/migrations/20261011000000_init/migration.sql`.)*
    ```bash
    npm run prisma:generate
    npm run prisma:seed
@@ -135,7 +135,7 @@ Copy `.env.example` to `.env` at the repo root (do **not** commit real credentia
    ```bash
    npm run lint          # ESLint across shared, api, and web
    npm run typecheck     # TypeScript check across all workspaces
-   npm run test          # Vitest suite (53 API tests + 15 Web tests)
+   npm run test          # Vitest suite (57 API tests + 15 Web tests)
    npm run build         # Full production build across all workspaces
    npm run verify:links  # Automated Playwright link, route & button audit across all roles
    ```
@@ -148,7 +148,7 @@ Copy `.env.example` to `.env` at the repo root (do **not** commit real credentia
 7. **Security, Parity & UX Highlights:**
    - **Routes & Parity:** Includes `/skill-gaps`, `/roadmap` (alias to `/learning-path`), `/search`, `CompareRoleModal`, and `?roleId=` filtering on `/api/v1/courses/recommendations`.
    - **Polish & Accessibility:** Global `ErrorBoundary`, lazy-loaded Recharts radar chart, dynamic page titles/meta descriptions, bilingual EN/HI UI (`hi.json`/`en.json` parity-tested), keyboard-accessible dropzones, and empty-state CTAs.
-   - **Cost Protection & Safety:** Per-user minute rate limits and daily caps on AI Mentor (`10/min`, `40/day`) and AI Quiz (`5/min`, `15/day`), strict `4 MB` `.pdf`/`.docx`/`.pptx`/`.txt` client+server upload validation, strict production CORS (`CORS_ORIGIN` + `https://turbo-amber-ue8igyf.vercel.app`), and project-scoped `*.vercel.app` CORS in Vercel Preview deployments.
+   - **Cost Protection & Safety:** Persistent Postgres-backed (`rate_limit_counters` via [docs/sql/rate_limit_counters.sql](docs/sql/rate_limit_counters.sql) — **must be run before deploying**, with automatic fail-open in-memory fallback) per-user minute rate limits and daily caps on AI Mentor (`10/min`, `40/day`) and AI Quiz (`5/min`, `15/day`), strict `4 MB` `.pdf`/`.docx`/`.pptx`/`.txt` client+server upload validation, strict production CORS (`CORS_ORIGIN` + `https://turbo-amber-ue8igyf.vercel.app`), and project-scoped `*.vercel.app` CORS in Vercel Preview deployments.
 
 ---
 

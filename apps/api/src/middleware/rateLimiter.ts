@@ -6,6 +6,8 @@ interface RateLimitRecord {
   resetTime: number;
 }
 
+const CLEANUP_PROBABILITY = 0.01;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const activeStores: Map<string, RateLimitRecord>[] = [];
 
 export function resetRateLimiters(): void {
@@ -34,22 +36,108 @@ function getStartOfUtcDay(): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
 }
 
+export async function cleanupExpiredRateLimitRows(randomValue = Math.random()): Promise<boolean> {
+  if (randomValue >= CLEANUP_PROBABILITY) return false;
+  try {
+    await prisma.$executeRaw`
+      DELETE FROM rate_limit_counters
+      WHERE expires_at < NOW()
+    `;
+    return true;
+  } catch (err) {
+    console.warn('[RateLimiter] Opportunistic cleanup skipped:', (err as Error)?.message || err);
+    return false;
+  }
+}
+
+async function incrementPostgresCounter(
+  limitKey: string,
+  windowMs: number
+): Promise<{ count: number; retryAfterSeconds: number }> {
+  const nowMs = Date.now();
+  const windowStartMs = Math.floor(nowMs / windowMs) * windowMs;
+  const windowStart = new Date(windowStartMs);
+  const expiresAt = new Date(windowStartMs + windowMs);
+
+  const rows = await prisma.$queryRaw<Array<{ request_count: number | bigint }>>`
+    INSERT INTO rate_limit_counters (limit_key, window_start, expires_at, request_count)
+    VALUES (${limitKey}, ${windowStart}, ${expiresAt}, 1)
+    ON CONFLICT (limit_key, window_start)
+    DO UPDATE SET request_count = rate_limit_counters.request_count + 1
+    RETURNING request_count
+  `;
+
+  const count = Number(rows?.[0]?.request_count);
+  if (!Number.isFinite(count) || count <= 0) {
+    throw new Error('Unexpected empty or invalid request_count from rate_limit_counters');
+  }
+
+  await cleanupExpiredRateLimitRows();
+
+  return {
+    count,
+    retryAfterSeconds: Math.max(1, Math.ceil((windowStartMs + windowMs - nowMs) / 1000))
+  };
+}
+
+function applyLimitResponse(params: {
+  res: Response;
+  next: NextFunction;
+  count: number;
+  maxRequests: number;
+  retryAfterSeconds: number;
+  limitHeader: string;
+  remainingHeader: string;
+  errorCode: string;
+  message: string;
+}): void {
+  const {
+    res,
+    next,
+    count,
+    maxRequests,
+    retryAfterSeconds,
+    limitHeader,
+    remainingHeader,
+    errorCode,
+    message
+  } = params;
+
+  res.setHeader(limitHeader, maxRequests);
+
+  if (count > maxRequests) {
+    res.setHeader('Retry-After', retryAfterSeconds);
+    res.setHeader(remainingHeader, 0);
+    res.status(429).json({
+      error: errorCode,
+      message,
+      retryAfterSeconds
+    });
+    return;
+  }
+
+  res.setHeader(remainingHeader, Math.max(0, maxRequests - count));
+  next();
+}
+
 export function createRateLimiter(options: {
   namespace?: string;
   windowMs: number;
   maxRequests: number;
   message?: string;
+  persistent?: boolean;
 }) {
   const {
     namespace = 'default',
     windowMs,
     maxRequests,
-    message = 'Too many requests. Please slow down.'
+    message = 'Too many requests. Please slow down.',
+    persistent = false
   } = options;
   const store = new Map<string, RateLimitRecord>();
   activeStores.push(store);
 
-  return (req: Request, res: Response, next: NextFunction): void => {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (shouldSkipRateLimit()) {
       next();
       return;
@@ -57,35 +145,72 @@ export function createRateLimiter(options: {
 
     const identity = req.user?.id || req.ip || 'anonymous';
     const key = `${namespace}:${identity}`;
-    const now = Date.now();
-    const record = store.get(key);
 
-    if (!record || now > record.resetTime) {
-      store.set(key, {
-        count: 1,
-        resetTime: now + windowMs
+    if (persistent) {
+      try {
+        const result = await incrementPostgresCounter(key, windowMs);
+        applyLimitResponse({
+          res,
+          next,
+          count: result.count,
+          maxRequests,
+          retryAfterSeconds: result.retryAfterSeconds,
+          limitHeader: 'X-RateLimit-Limit',
+          remainingHeader: 'X-RateLimit-Remaining',
+          errorCode: 'TooManyRequests',
+          message
+        });
+        return;
+      } catch (err) {
+        console.warn(
+          `[RateLimiter] Postgres store unavailable for "${namespace}", falling back to in-memory limiter:`,
+          (err as Error)?.message || err
+        );
+      }
+    }
+
+    try {
+      const now = Date.now();
+      let record = store.get(key);
+
+      if (!record || now > record.resetTime) {
+        record = {
+          count: 1,
+          resetTime: now + windowMs
+        };
+        store.set(key, record);
+      } else if (record.count >= maxRequests) {
+        applyLimitResponse({
+          res,
+          next,
+          count: maxRequests + 1,
+          maxRequests,
+          retryAfterSeconds: Math.max(1, Math.ceil((record.resetTime - now) / 1000)),
+          limitHeader: 'X-RateLimit-Limit',
+          remainingHeader: 'X-RateLimit-Remaining',
+          errorCode: 'TooManyRequests',
+          message
+        });
+        return;
+      } else {
+        record.count += 1;
+      }
+
+      applyLimitResponse({
+        res,
+        next,
+        count: record.count,
+        maxRequests,
+        retryAfterSeconds: Math.max(1, Math.ceil((record.resetTime - now) / 1000)),
+        limitHeader: 'X-RateLimit-Limit',
+        remainingHeader: 'X-RateLimit-Remaining',
+        errorCode: 'TooManyRequests',
+        message
       });
-      res.setHeader('X-RateLimit-Limit', maxRequests);
-      res.setHeader('X-RateLimit-Remaining', maxRequests - 1);
+    } catch (fallbackErr) {
+      console.warn('[RateLimiter] Unexpected in-memory limiter error, failing open:', fallbackErr);
       next();
-      return;
     }
-
-    if (record.count >= maxRequests) {
-      const retryAfterSeconds = Math.ceil((record.resetTime - now) / 1000);
-      res.setHeader('Retry-After', retryAfterSeconds);
-      res.status(429).json({
-        error: 'TooManyRequests',
-        message,
-        retryAfterSeconds
-      });
-      return;
-    }
-
-    record.count += 1;
-    res.setHeader('X-RateLimit-Limit', maxRequests);
-    res.setHeader('X-RateLimit-Remaining', maxRequests - record.count);
-    next();
   };
 }
 
@@ -94,8 +219,15 @@ export function createDailyAiCapLimiter(options: {
   dailyMax: number;
   message: string;
   fetchPersistedUsageCount?: (userId: string, since: Date) => Promise<number>;
+  persistent?: boolean;
 }) {
-  const { namespace, dailyMax, message, fetchPersistedUsageCount } = options;
+  const {
+    namespace,
+    dailyMax,
+    message,
+    fetchPersistedUsageCount,
+    persistent = true
+  } = options;
   const dailyStore = new Map<string, RateLimitRecord>();
   activeStores.push(dailyStore);
 
@@ -107,44 +239,84 @@ export function createDailyAiCapLimiter(options: {
 
     const userId = req.user?.id;
     const identity = userId || req.ip || 'anonymous';
-    const utcDayKey = getStartOfUtcDay().toISOString().slice(0, 10);
-    const key = `${namespace}:${utcDayKey}:${identity}`;
-    const now = Date.now();
+    const pgKey = `${namespace}:${identity}`;
 
-    let record = dailyStore.get(key);
-    if (!record || now > record.resetTime) {
-      let initialCount = 0;
-      if (userId && fetchPersistedUsageCount) {
-        try {
-          initialCount = await fetchPersistedUsageCount(userId, getStartOfUtcDay());
-        } catch {
-          // Fallback to in-memory counter if database lookup is unavailable
-        }
+    if (persistent) {
+      try {
+        const result = await incrementPostgresCounter(pgKey, ONE_DAY_MS);
+        applyLimitResponse({
+          res,
+          next,
+          count: result.count,
+          maxRequests: dailyMax,
+          retryAfterSeconds: result.retryAfterSeconds,
+          limitHeader: 'X-DailyLimit-Limit',
+          remainingHeader: 'X-DailyLimit-Remaining',
+          errorCode: 'DailyLimitExceeded',
+          message
+        });
+        return;
+      } catch (err) {
+        console.warn(
+          `[RateLimiter] Postgres daily store unavailable for "${namespace}", falling back to in-memory limiter:`,
+          (err as Error)?.message || err
+        );
       }
-      record = {
-        count: initialCount,
-        resetTime: now + getMsUntilUtcMidnight()
-      };
-      dailyStore.set(key, record);
     }
 
-    if (record.count >= dailyMax) {
-      const retryAfterSeconds = Math.ceil((record.resetTime - now) / 1000);
-      res.setHeader('Retry-After', retryAfterSeconds);
-      res.setHeader('X-DailyLimit-Limit', dailyMax);
-      res.setHeader('X-DailyLimit-Remaining', 0);
-      res.status(429).json({
-        error: 'DailyLimitExceeded',
-        message,
-        retryAfterSeconds
+    try {
+      const utcDayKey = getStartOfUtcDay().toISOString().slice(0, 10);
+      const key = `${namespace}:${utcDayKey}:${identity}`;
+      const now = Date.now();
+
+      let record = dailyStore.get(key);
+      if (!record || now > record.resetTime) {
+        let initialCount = 0;
+        if (userId && fetchPersistedUsageCount) {
+          try {
+            initialCount = await fetchPersistedUsageCount(userId, getStartOfUtcDay());
+          } catch {
+            // Fail open to 0 if DB count lookup is unavailable
+          }
+        }
+        record = {
+          count: initialCount,
+          resetTime: now + getMsUntilUtcMidnight()
+        };
+        dailyStore.set(key, record);
+      }
+
+      if (record.count >= dailyMax) {
+        applyLimitResponse({
+          res,
+          next,
+          count: dailyMax + 1,
+          maxRequests: dailyMax,
+          retryAfterSeconds: Math.max(1, Math.ceil((record.resetTime - now) / 1000)),
+          limitHeader: 'X-DailyLimit-Limit',
+          remainingHeader: 'X-DailyLimit-Remaining',
+          errorCode: 'DailyLimitExceeded',
+          message
+        });
+        return;
+      }
+
+      record.count += 1;
+      applyLimitResponse({
+        res,
+        next,
+        count: record.count,
+        maxRequests: dailyMax,
+        retryAfterSeconds: Math.max(1, Math.ceil((record.resetTime - now) / 1000)),
+        limitHeader: 'X-DailyLimit-Limit',
+        remainingHeader: 'X-DailyLimit-Remaining',
+        errorCode: 'DailyLimitExceeded',
+        message
       });
-      return;
+    } catch (fallbackErr) {
+      console.warn('[RateLimiter] Unexpected daily fallback error, failing open:', fallbackErr);
+      next();
     }
-
-    record.count += 1;
-    res.setHeader('X-DailyLimit-Limit', dailyMax);
-    res.setHeader('X-DailyLimit-Remaining', Math.max(0, dailyMax - record.count));
-    next();
   };
 }
 
@@ -158,14 +330,16 @@ export const aiRateLimiter = createRateLimiter({
   namespace: 'ai-general',
   windowMs: 60 * 1000,
   maxRequests: 15,
-  message: 'AI processing rate limit reached. Please wait a minute before sending another AI query.'
+  message: 'AI processing rate limit reached. Please wait a minute before sending another AI query.',
+  persistent: true
 });
 
 export const aiMentorRateLimiter = createRateLimiter({
   namespace: 'ai-mentor-min',
   windowMs: 60 * 1000,
   maxRequests: 10,
-  message: 'You are sending messages to AI Mentor too quickly. Please wait a minute and try again.'
+  message: 'You are sending messages to AI Mentor too quickly. Please wait a minute and try again.',
+  persistent: true
 });
 
 export const aiMentorDailyCap = createDailyAiCapLimiter({
@@ -187,7 +361,8 @@ export const aiQuizRateLimiter = createRateLimiter({
   namespace: 'ai-quiz-min',
   windowMs: 60 * 1000,
   maxRequests: 5,
-  message: 'Too many AI quiz generation requests. Please wait a minute before generating another quiz.'
+  message: 'Too many AI quiz generation requests. Please wait a minute before generating another quiz.',
+  persistent: true
 });
 
 export const aiQuizDailyCap = createDailyAiCapLimiter({

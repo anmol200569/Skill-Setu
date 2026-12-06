@@ -8,7 +8,7 @@ const router = Router();
 
 router.use(authenticate);
 
-router.post('/chat', aiMentorRateLimiter, asyncHandler(aiMentorDailyCap), asyncHandler(sendChatMessage));
+router.post('/chat', asyncHandler(aiMentorRateLimiter), asyncHandler(aiMentorDailyCap), asyncHandler(sendChatMessage));
 router.get('/history', asyncHandler(getChatHistory));
 
 export default router;

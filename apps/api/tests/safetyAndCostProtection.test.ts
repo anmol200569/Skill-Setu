@@ -4,8 +4,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import request from 'supertest';
 import AdmZip from 'adm-zip';
 import { createApp, isOriginAllowed } from '../src/app';
-import { prisma } from '../src/lib/prisma';
-import { resetRateLimiters } from '../src/middleware/rateLimiter';
+import { getPrismaClient, prisma } from '../src/lib/prisma';
+import {
+  cleanupExpiredRateLimitRows,
+  resetRateLimiters
+} from '../src/middleware/rateLimiter';
 import {
   extractTextFromBuffer,
   validateFileMetadata
@@ -104,9 +107,12 @@ describe('Task 4: Cost Protection, Upload Validation & Production Security', () 
     resetRateLimiters();
   });
 
-  describe('Per-User AI Rate Limits & Daily Caps', () => {
+  describe('Per-User AI Rate Limits & Daily Caps (Fail-Open In-Memory Path)', () => {
     it('enforces per-user AI Mentor minute rate limit with friendly 429 message without blocking other users', async () => {
       process.env.ENFORCE_RATE_LIMIT_IN_TESTS = 'true';
+      vi.spyOn(getPrismaClient(), '$queryRaw').mockRejectedValue(
+        new Error('relation "rate_limit_counters" does not exist')
+      );
       vi.spyOn(prisma.chatMessage, 'count').mockResolvedValue(0);
       vi.spyOn(prisma.profile, 'findUnique').mockResolvedValue({
         userId: 'test-learner-uuid',
@@ -151,6 +157,9 @@ describe('Task 4: Cost Protection, Upload Validation & Production Security', () 
 
     it('enforces AI Mentor daily cap (40/day) with friendly reset guidance', async () => {
       process.env.ENFORCE_RATE_LIMIT_IN_TESTS = 'true';
+      vi.spyOn(getPrismaClient(), '$queryRaw').mockRejectedValue(
+        new Error('relation "rate_limit_counters" does not exist')
+      );
       vi.spyOn(prisma.chatMessage, 'count').mockResolvedValueOnce(40);
 
       const res = await request(app)
@@ -165,6 +174,9 @@ describe('Task 4: Cost Protection, Upload Validation & Production Security', () 
 
     it('enforces AI Quiz generation minute limit (5/min) and daily cap (15/day)', async () => {
       process.env.ENFORCE_RATE_LIMIT_IN_TESTS = 'true';
+      vi.spyOn(getPrismaClient(), '$queryRaw').mockRejectedValue(
+        new Error('relation "rate_limit_counters" does not exist')
+      );
       vi.spyOn(prisma.quiz, 'count').mockResolvedValueOnce(15);
 
       const dailyBlocked = await request(app)
@@ -198,6 +210,145 @@ describe('Task 4: Cost Protection, Upload Validation & Production Security', () 
       expect(burstBlocked.status).toBe(429);
       expect(burstBlocked.body.error).toBe('TooManyRequests');
       expect(burstBlocked.body.message).toMatch(/wait a minute/i);
+    });
+  });
+
+  describe('Persistent Postgres Rate Limiter (rate_limit_counters)', () => {
+    it('allows requests on happy path via atomic $queryRaw upsert and returns quota headers', async () => {
+      process.env.ENFORCE_RATE_LIMIT_IN_TESTS = 'true';
+
+      const counts = new Map<string, number>();
+      const queryRawSpy = vi
+        .spyOn(getPrismaClient(), '$queryRaw')
+        .mockImplementation(((_strings: TemplateStringsArray, ...values: unknown[]) => {
+          const limitKey = String(values[0]);
+          const nextCount = (counts.get(limitKey) || 0) + 1;
+          counts.set(limitKey, nextCount);
+          return Promise.resolve([{ request_count: nextCount }]) as any;
+        }) as any);
+      vi.spyOn(getPrismaClient(), '$executeRaw').mockResolvedValue(0 as any);
+
+      vi.spyOn(prisma.profile, 'findUnique').mockResolvedValue({
+        userId: 'test-learner-uuid',
+        preferredLanguage: 'en',
+        targetRole: { title: 'Full-Stack Developer', skillsRequired: [] }
+      } as any);
+      vi.spyOn(prisma.role, 'findFirst').mockResolvedValue({
+        id: 'role-1',
+        title: 'Full-Stack Developer',
+        skillsRequired: []
+      } as any);
+      vi.spyOn(prisma.userSkill, 'findMany').mockResolvedValue([]);
+      vi.spyOn(prisma.chatMessage, 'findMany').mockResolvedValue([]);
+      vi.spyOn(prisma.chatMessage, 'create').mockResolvedValue({
+        id: 'msg-pg-1',
+        createdAt: new Date()
+      } as any);
+
+      const res = await request(app)
+        .post('/api/v1/assistant/chat')
+        .set('Authorization', 'Bearer test-learner-token')
+        .send({ message: 'Explain Postgres indexing cleanly' });
+
+      expect(res.status).toBe(200);
+      expect(queryRawSpy).toHaveBeenCalledTimes(2); // mentor 1-min + mentor daily
+      expect(res.headers['x-ratelimit-limit']).toBe('10');
+      expect(res.headers['x-ratelimit-remaining']).toBe('9');
+      expect(res.headers['x-dailylimit-limit']).toBe('40');
+      expect(res.headers['x-dailylimit-remaining']).toBe('39');
+    });
+
+    it('blocks over-limit requests when Postgres returns count above threshold', async () => {
+      process.env.ENFORCE_RATE_LIMIT_IN_TESTS = 'true';
+
+      // 1. Mentor minute over-limit (11 > 10)
+      vi.spyOn(getPrismaClient(), '$queryRaw').mockResolvedValueOnce([{ request_count: 11 }] as any);
+      const mentorMinRes = await request(app)
+        .post('/api/v1/assistant/chat')
+        .set('Authorization', 'Bearer test-learner-token')
+        .send({ message: 'Over mentor minute limit' });
+      expect(mentorMinRes.status).toBe(429);
+      expect(mentorMinRes.body.error).toBe('TooManyRequests');
+      expect(mentorMinRes.headers['x-ratelimit-remaining']).toBe('0');
+
+      // 2. Mentor daily over-limit (10 <= 10 minute, then 41 > 40 day)
+      vi.spyOn(getPrismaClient(), '$queryRaw')
+        .mockResolvedValueOnce([{ request_count: 1 }] as any)
+        .mockResolvedValueOnce([{ request_count: 41 }] as any);
+      const mentorDayRes = await request(app)
+        .post('/api/v1/assistant/chat')
+        .set('Authorization', 'Bearer test-learner-token')
+        .send({ message: 'Over mentor daily limit' });
+      expect(mentorDayRes.status).toBe(429);
+      expect(mentorDayRes.body.error).toBe('DailyLimitExceeded');
+      expect(mentorDayRes.headers['x-dailylimit-remaining']).toBe('0');
+
+      // 3. Quiz minute over-limit (6 > 5)
+      vi.spyOn(getPrismaClient(), '$queryRaw').mockResolvedValueOnce([{ request_count: 6 }] as any);
+      const quizMinRes = await request(app)
+        .post('/api/v1/quizzes/generate')
+        .set('Authorization', 'Bearer test-learner-token')
+        .send({ title: 'Over Quiz Minute' });
+      expect(quizMinRes.status).toBe(429);
+      expect(quizMinRes.body.error).toBe('TooManyRequests');
+
+      // 4. Quiz daily over-limit (1 <= 5 minute, then 16 > 15 day)
+      vi.spyOn(getPrismaClient(), '$queryRaw')
+        .mockResolvedValueOnce([{ request_count: 1 }] as any)
+        .mockResolvedValueOnce([{ request_count: 16 }] as any);
+      const quizDayRes = await request(app)
+        .post('/api/v1/quizzes/generate')
+        .set('Authorization', 'Bearer test-learner-token')
+        .send({ title: 'Over Quiz Daily' });
+      expect(quizDayRes.status).toBe(429);
+      expect(quizDayRes.body.error).toBe('DailyLimitExceeded');
+    });
+
+    it('fails open without 500 when rate_limit_counters is missing or DB errors', async () => {
+      process.env.ENFORCE_RATE_LIMIT_IN_TESTS = 'true';
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(getPrismaClient(), '$queryRaw').mockRejectedValue(
+        new Error('ERROR: relation "rate_limit_counters" does not exist')
+      );
+      vi.spyOn(prisma.chatMessage, 'count').mockRejectedValue(new Error('DB temporarily unreachable'));
+      vi.spyOn(prisma.profile, 'findUnique').mockResolvedValue({
+        userId: 'test-learner-uuid',
+        preferredLanguage: 'en',
+        targetRole: { title: 'Full-Stack Developer', skillsRequired: [] }
+      } as any);
+      vi.spyOn(prisma.role, 'findFirst').mockResolvedValue({
+        id: 'role-1',
+        title: 'Full-Stack Developer',
+        skillsRequired: []
+      } as any);
+      vi.spyOn(prisma.userSkill, 'findMany').mockResolvedValue([]);
+      vi.spyOn(prisma.chatMessage, 'findMany').mockResolvedValue([]);
+      vi.spyOn(prisma.chatMessage, 'create').mockResolvedValue({
+        id: 'msg-fallback-1',
+        createdAt: new Date()
+      } as any);
+
+      const res = await request(app)
+        .post('/api/v1/assistant/chat')
+        .set('Authorization', 'Bearer test-learner-token')
+        .send({ message: 'Should fail open gracefully' });
+
+      expect(res.status).toBe(200);
+      expect(warnSpy).toHaveBeenCalled();
+    });
+
+    it('runs expired-row cleanup opportunistically (~1%) and never throws if cleanup fails', async () => {
+      const execSpy = vi.spyOn(getPrismaClient(), '$executeRaw').mockResolvedValue(3 as any);
+
+      expect(await cleanupExpiredRateLimitRows(0.5)).toBe(false);
+      expect(execSpy).not.toHaveBeenCalled();
+
+      expect(await cleanupExpiredRateLimitRows(0.005)).toBe(true);
+      expect(execSpy).toHaveBeenCalledTimes(1);
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      execSpy.mockRejectedValueOnce(new Error('cleanup error'));
+      expect(await cleanupExpiredRateLimitRows(0.001)).toBe(false);
     });
   });
 

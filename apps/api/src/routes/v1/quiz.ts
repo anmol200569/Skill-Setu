@@ -30,7 +30,7 @@ router.use(authenticate);
 router.post('/upload', upload.single('file'), asyncHandler(uploadStudyMaterial));
 
 // Generate quiz via Gemini backend
-router.post('/generate', aiQuizRateLimiter, asyncHandler(aiQuizDailyCap), asyncHandler(generateQuiz));
+router.post('/generate', asyncHandler(aiQuizRateLimiter), asyncHandler(aiQuizDailyCap), asyncHandler(generateQuiz));
 
 // Quiz listing & attempt
 router.get('/', asyncHandler(listQuizzes));
