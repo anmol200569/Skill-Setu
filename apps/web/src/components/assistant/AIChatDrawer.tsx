@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Sparkles, X, Send, Bot, User, Loader2, ArrowRight, RotateCcw, AlertCircle } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { API_BASE_URL, apiClient, getAuthHeaders } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useTranslation } from 'react-i18next';
 import { MarkdownRenderer } from '../ui/MarkdownRenderer';
@@ -10,6 +10,7 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   createdAt?: string;
+  isStreaming?: boolean;
 }
 
 const CONV_STORAGE_KEY = 'skill_setu_mentor_conv';
@@ -88,48 +89,159 @@ export function AIChatDrawer() {
     setMessages([createWelcomeMessage()]);
   };
 
-  const handleSend = async (messageText?: string) => {
+  const handleSend = async (messageText?: string, isRetry = false) => {
     const textToSend = (messageText || input).trim();
     if (!textToSend || isLoading) return;
 
     setChatError(null);
     setLastFailedPrompt(null);
 
-    const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
-      role: 'user',
-      content: textToSend
-    };
-
-    if (!messageText) {
+    if (!messageText || !isRetry) {
+      const userMsg: ChatMessage = {
+        id: `user-${Date.now()}`,
+        role: 'user',
+        content: textToSend
+      };
       setMessages((prev) => [...prev, userMsg]);
-      setInput('');
+      if (!messageText) {
+        setInput('');
+      }
     }
+
+    const streamingMsgId = `assistant-stream-${Date.now()}`;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: streamingMsgId,
+        role: 'assistant',
+        content: '',
+        isStreaming: true
+      }
+    ]);
     setIsLoading(true);
 
     try {
-      const res = await apiClient<{ conversationId: string; message: { id: string; content: string } }>('/assistant/chat', {
+      const headers = await getAuthHeaders();
+      const response = await fetch(`${API_BASE_URL}/assistant/chat?stream=true`, {
         method: 'POST',
+        headers: {
+          ...headers,
+          Accept: 'text/event-stream'
+        },
         body: JSON.stringify({
           conversationId,
-          message: textToSend
+          message: textToSend,
+          stream: true
         })
       });
 
-      if (res?.conversationId) {
-        setConversationId(res.conversationId);
-        localStorage.setItem(CONV_STORAGE_KEY, res.conversationId);
+      if (!response.ok) {
+        let errorMsg = 'Could not reach AI Mentor. Please try again.';
+        try {
+          const errJson = await response.json();
+          errorMsg = errJson.message || errJson.error || errorMsg;
+        } catch {
+          errorMsg = response.statusText || errorMsg;
+        }
+        throw new Error(errorMsg);
       }
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: res.message.id,
-          role: 'assistant',
-          content: res.message.content
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('text/event-stream') || !response.body) {
+        const res = await response.json();
+        if (res?.conversationId) {
+          setConversationId(res.conversationId);
+          localStorage.setItem(CONV_STORAGE_KEY, res.conversationId);
         }
-      ]);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === streamingMsgId
+              ? {
+                  id: res.message?.id || streamingMsgId,
+                  role: 'assistant',
+                  content: res.message?.content || '',
+                  createdAt: res.message?.createdAt,
+                  isStreaming: false
+                }
+              : m
+          )
+        );
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let accumulated = '';
+      let streamCompleted = false;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() || '';
+
+        for (const chunk of parts) {
+          const lines = chunk.split('\n');
+          for (const line of lines) {
+            if (!line.startsWith('data:')) continue;
+            const raw = line.slice(5).trim();
+            if (!raw) continue;
+            let evt: any;
+            try {
+              evt = JSON.parse(raw);
+            } catch {
+              continue;
+            }
+
+            if (evt.type === 'delta' && evt.text) {
+              accumulated += evt.text;
+              setMessages((prev) =>
+                prev.map((m) => (m.id === streamingMsgId ? { ...m, content: accumulated } : m))
+              );
+            } else if (evt.type === 'reset') {
+              accumulated = '';
+              setMessages((prev) =>
+                prev.map((m) => (m.id === streamingMsgId ? { ...m, content: '' } : m))
+              );
+            } else if (evt.type === 'done') {
+              streamCompleted = true;
+              if (evt.conversationId) {
+                setConversationId(evt.conversationId);
+                localStorage.setItem(CONV_STORAGE_KEY, evt.conversationId);
+              }
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === streamingMsgId
+                    ? {
+                        id: evt.message?.id || streamingMsgId,
+                        role: 'assistant',
+                        content: evt.message?.content || accumulated,
+                        createdAt: evt.message?.createdAt,
+                        isStreaming: false
+                      }
+                    : m
+                )
+              );
+            } else if (evt.type === 'error') {
+              throw new Error(evt.message || 'AI Mentor failed to respond.');
+            }
+          }
+        }
+      }
+
+      if (!streamCompleted) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === streamingMsgId ? { ...m, content: accumulated, isStreaming: false } : m
+          )
+        );
+      }
     } catch (err: any) {
+      // Remove incomplete streaming placeholder on error so truncated text is never shown
+      setMessages((prev) => prev.filter((m) => m.id !== streamingMsgId));
       setChatError(err.message || 'Could not reach AI Mentor. Please try again.');
       setLastFailedPrompt(textToSend);
     } finally {
@@ -217,7 +329,22 @@ export function AIChatDrawer() {
                   }`}
                 >
                   {m.role === 'assistant' ? (
-                    <MarkdownRenderer content={m.content} />
+                    m.isStreaming && !m.content ? (
+                      <div className="flex items-center gap-2 text-muted-foreground">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C2410C]" />
+                        <span>Thinking concisely...</span>
+                      </div>
+                    ) : (
+                      <>
+                        <MarkdownRenderer content={m.content} />
+                        {m.isStreaming && (
+                          <span
+                            aria-label="Typing"
+                            className="inline-block w-1.5 h-3.5 ml-1 bg-[#C2410C] animate-pulse align-middle rounded-sm"
+                          />
+                        )}
+                      </>
+                    )
                   ) : (
                     m.content
                   )}
@@ -230,18 +357,6 @@ export function AIChatDrawer() {
               </div>
             ))}
 
-            {isLoading && (
-              <div className="flex gap-2.5 justify-start">
-                <div className="w-6 h-6 rounded-full bg-[#C2410C]/15 text-[#C2410C] flex items-center justify-center flex-shrink-0">
-                  <Bot className="w-3.5 h-3.5" />
-                </div>
-                <div className="rounded-xl px-3.5 py-2 bg-secondary border border-border flex items-center gap-2 text-muted-foreground">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Thinking concisely...</span>
-                </div>
-              </div>
-            )}
-
             {chatError && (
               <div className="p-3 rounded-xl border border-red-500/20 bg-red-500/5 text-red-600 dark:text-red-400 text-xs space-y-2">
                 <div className="flex items-start gap-2">
@@ -251,7 +366,7 @@ export function AIChatDrawer() {
                 {lastFailedPrompt && (
                   <button
                     type="button"
-                    onClick={() => handleSend(lastFailedPrompt)}
+                    onClick={() => handleSend(lastFailedPrompt, true)}
                     className="text-[11px] font-semibold underline hover:opacity-80"
                   >
                     Retry last message

@@ -20,8 +20,15 @@ export const config = {
   },
   gemini: {
     apiKey: process.env.GEMINI_API_KEY || '',
-    model: process.env.GEMINI_MODEL || '',
-    timeoutMs: parseInt(process.env.GEMINI_TIMEOUT_MS || '10000', 10)
+    model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+    embeddingModel: process.env.GEMINI_EMBEDDING_MODEL || 'gemini-embedding-001',
+    timeoutMs: parseInt(process.env.GEMINI_TIMEOUT_MS || '15000', 10)
+  },
+  llm: {
+    groqApiKey: process.env.GROQ_API_KEY || '',
+    groqModel: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+    openRouterApiKey: process.env.OPENROUTER_API_KEY || '',
+    openRouterModel: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free'
   },
   initialAdminEmail: process.env.INITIAL_ADMIN_EMAIL || 'admin@skillsetu.dev'
 };

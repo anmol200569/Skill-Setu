@@ -25,7 +25,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
       nodes.push(
         <code
           key={key}
-          className="px-1 py-0.5 rounded bg-muted font-mono text-[11px] text-foreground"
+          className="px-1.5 py-0.5 rounded bg-muted font-mono text-[11px] text-foreground border border-border/50"
         >
           {token.slice(1, -1)}
         </code>
@@ -51,7 +51,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
             href={linkMatch[2]}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[#C2410C] underline hover:opacity-80"
+            className="text-[#C2410C] dark:text-orange-400 underline hover:opacity-80"
           >
             {linkMatch[1]}
           </a>
@@ -77,17 +77,27 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
   return (
     <div className={`space-y-2 leading-relaxed ${className}`}>
       {blocks.map((block, blockIdx) => {
-        // Odd indices are fenced code blocks
+        // Odd indices are fenced code blocks (including currently-streaming unclosed blocks)
         if (blockIdx % 2 === 1) {
           const firstNewline = block.indexOf('\n');
-          const codeBody = firstNewline !== -1 ? block.slice(firstNewline + 1) : block;
+          const langLabel =
+            firstNewline !== -1 ? block.slice(0, firstNewline).trim() : block.trim();
+          const codeBody = firstNewline !== -1 ? block.slice(firstNewline + 1) : '';
+          const safeLang = /^[a-z0-9_+-]{1,20}$/i.test(langLabel) ? langLabel : '';
           return (
-            <pre
+            <div
               key={`code-${blockIdx}`}
-              className="p-2.5 rounded-lg bg-[#1B2A4A] text-[#FAF8F4] font-mono text-[11px] overflow-x-auto"
+              className="rounded-lg overflow-hidden border border-[#1B2A4A]/20 bg-[#1B2A4A] text-[#FAF8F4]"
             >
-              <code>{codeBody.trim()}</code>
-            </pre>
+              {safeLang && (
+                <div className="px-3 py-1 text-[10px] uppercase tracking-wider font-mono bg-black/20 text-[#FAF8F4]/70 border-b border-white/10">
+                  {safeLang}
+                </div>
+              )}
+              <pre className="p-2.5 font-mono text-[11px] overflow-x-auto leading-relaxed">
+                <code>{codeBody.trimEnd()}</code>
+              </pre>
+            </div>
           );
         }
 

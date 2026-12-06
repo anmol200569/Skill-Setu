@@ -163,6 +163,7 @@ export const aiChatRequestSchema = z.object({
   conversationId: z.string().optional(),
   message: z.string().min(1, 'Message cannot be empty').max(2000, 'Message is too long'),
   skillContextId: z.string().optional(),
+  stream: z.boolean().optional(),
 });
 
 // ==========================================
