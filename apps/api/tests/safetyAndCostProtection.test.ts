@@ -256,8 +256,8 @@ describe('Task 4: Cost Protection, Upload Validation & Production Security', () 
     it('rejects empty, oversized, legacy .ppt, spoofed MIME, and corrupt files with clear errors', async () => {
       expect(() => validateFileMetadata('empty.pdf', 'application/pdf', 0)).toThrow(/empty/i);
       expect(() =>
-        validateFileMetadata('huge.pdf', 'application/pdf', 11 * 1024 * 1024)
-      ).toThrow(/10 MB/i);
+        validateFileMetadata('huge.pdf', 'application/pdf', 5 * 1024 * 1024)
+      ).toThrow(/4 MB/i);
       expect(() =>
         validateFileMetadata('legacy.ppt', 'application/vnd.ms-powerpoint', 2048)
       ).toThrow(/Legacy binary \.ppt/i);
@@ -267,6 +267,18 @@ describe('Task 4: Cost Protection, Upload Validation & Production Security', () 
       expect(() => validateFileMetadata('fake.pdf', 'image/png', 1024)).toThrow(
         /Unsupported file MIME type/i
       );
+
+      // Server Multer middleware rejects >4 MB multipart uploads with a clear 413 message
+      const oversizedRes = await request(app)
+        .post('/api/v1/quizzes/upload')
+        .set('Authorization', 'Bearer test-learner-token')
+        .attach('file', Buffer.alloc(4 * 1024 * 1024 + 1024, 'a'), {
+          filename: 'oversized.txt',
+          contentType: 'text/plain'
+        });
+      expect(oversizedRes.status).toBe(413);
+      expect(oversizedRes.body.error).toBe('UploadError');
+      expect(oversizedRes.body.message).toContain('4 MB');
 
       await expect(
         extractTextFromBuffer(Buffer.from('not-a-valid-zip'), 'corrupt.pptx')

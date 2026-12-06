@@ -21,6 +21,9 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
+const MAX_UPLOAD_SIZE_MB = 4;
+const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024;
+
 interface QuizItem {
   id: string;
   title: string;
@@ -135,8 +138,12 @@ export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      setErrorMsg('File size exceeds the maximum 10 MB limit.');
+    if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+      setUploadedFile(null);
+      e.target.value = '';
+      setErrorMsg(
+        `File is too large (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximum upload size is ${MAX_UPLOAD_SIZE_MB} MB — please upload a smaller/compressed file or paste your notes directly.`
+      );
       return;
     }
 
@@ -509,7 +516,12 @@ export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean
                   <div className="flex flex-col items-center gap-1.5 text-xs text-muted-foreground">
                     <Upload className="w-8 h-8 text-[#C2410C]/80" />
                     <span className="font-semibold text-foreground">Click to upload study material</span>
-                    <span>Supports PDF, DOCX, PPTX, TXT (up to 10 MB; legacy .ppt not supported)</span>
+                    <span>
+                      {t(
+                        'quiz.uploadFormats',
+                        'Supports PDF, DOCX, PPTX, TXT (up to 4 MB; legacy .ppt not supported)'
+                      )}
+                    </span>
                   </div>
                 )}
               </div>

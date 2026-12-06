@@ -195,7 +195,7 @@
     "pasteTab": "Paste Notes / Text",
     "promptTab": "Topic Prompt",
     "uploadPrompt": "Click to upload study material",
-    "uploadFormats": "Supports PDF, DOCX, PPTX, TXT (up to 10 MB; legacy .ppt not supported)",
+    "uploadFormats": "Supports PDF, DOCX, PPTX, TXT (up to 4 MB; legacy .ppt not supported)",
     "generateButton": "Generate AI Quiz",
     "generating": "Analyzing material & crafting questions...",
     "downloadPdf": "PDF Export",

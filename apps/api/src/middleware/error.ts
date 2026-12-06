@@ -88,11 +88,11 @@ export function errorHandler(
 
   // 5. Multer upload errors
   if (err?.name === 'MulterError') {
-    const msg =
-      err.code === 'LIMIT_FILE_SIZE'
-        ? 'Uploaded file exceeds the 10 MB size limit.'
-        : err.message || 'File upload failed.';
-    res.status(400).json({
+    const isTooLarge = err.code === 'LIMIT_FILE_SIZE';
+    const msg = isTooLarge
+      ? 'Uploaded file exceeds the 4 MB upload limit. Please upload a smaller file or compress/split your document.'
+      : err.message || 'File upload failed.';
+    res.status(isTooLarge ? 413 : 400).json({
       error: 'UploadError',
       message: msg
     });

@@ -195,7 +195,7 @@
     "pasteTab": "नोट्स पेस्ट करें",
     "promptTab": "विषय प्रॉम्प्ट",
     "uploadPrompt": "अध्ययन सामग्री अपलोड करने के लिए क्लिक करें",
-    "uploadFormats": "PDF, DOCX, PPTX, TXT समर्थित (अधिकतम 10 MB)",
+    "uploadFormats": "PDF, DOCX, PPTX, TXT समर्थित (अधिकतम 4 MB; पुराना .ppt समर्थित नहीं)",
     "generateButton": "AI क्विज़ बनाएं",
     "generating": "सामग्री का विश्लेषण किया जा रहा है...",
     "downloadPdf": "PDF डाउनलोड",

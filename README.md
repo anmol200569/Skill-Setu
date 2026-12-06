@@ -35,7 +35,7 @@
 
 ### AI Quiz Generator & Practice Quizzes
 - **27 seeded practice quizzes** covering all 27 skills (`apps/api/prisma/seed-quizzes.ts`).
-- Generate custom quizzes from **PDF, DOCX, PPTX, or TXT** uploads (up to 10 MB; legacy binary `.ppt` rejected up front), pasted notes, or a topic prompt via Gemini (`gemini-3.8-flash` via `@google/genai`).
+- Generate custom quizzes from **PDF, DOCX, PPTX, or TXT** uploads (up to 4 MB to fit Vercel's 4.5 MB request body limit; legacy binary `.ppt` rejected up front), pasted notes, or a topic prompt via Gemini (`gemini-3.8-flash` via `@google/genai`).
 - Timed attempt player, weak-topic review, and **printable PDF export** with answer key (`jsPDF`).
 
 ### Contextual AI Mentor

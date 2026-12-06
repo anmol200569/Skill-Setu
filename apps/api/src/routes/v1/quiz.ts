@@ -14,13 +14,14 @@ import { authenticate } from '../../middleware/auth';
 import { requireTrainerOrAdmin } from '../../middleware/rbac';
 import { aiQuizRateLimiter, aiQuizDailyCap } from '../../middleware/rateLimiter';
 import { asyncHandler } from '../../utils/asyncHandler';
+import { MAX_FILE_SIZE_BYTES } from '../../services/fileExtractionService';
 
 const router = Router();
 
-// Multer memory storage with 10MB limit
+// Multer memory storage with 4 MB limit (safely below Vercel's 4.5 MB payload cap)
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }
+  limits: { fileSize: MAX_FILE_SIZE_BYTES }
 });
 
 router.use(authenticate);

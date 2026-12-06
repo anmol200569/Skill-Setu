@@ -2,7 +2,8 @@ import pdfParse from 'pdf-parse';
 import mammoth from 'mammoth';
 import AdmZip from 'adm-zip';
 
-export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_FILE_SIZE_MB = 4;
+export const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024; // 4 MB (fits within Vercel 4.5 MB request body limit)
 
 export const ALLOWED_MIME_TYPES = [
   'application/pdf',
@@ -21,7 +22,7 @@ export function validateFileMetadata(filename: string, mimeType: string, sizeByt
 
   if (sizeBytes > MAX_FILE_SIZE_BYTES) {
     throw new Error(
-      `File size ${(sizeBytes / (1024 * 1024)).toFixed(2)} MB exceeds maximum allowed limit of 10 MB.`
+      `File size (${(sizeBytes / (1024 * 1024)).toFixed(2)} MB) exceeds the ${MAX_FILE_SIZE_MB} MB upload limit. Please upload a smaller/compressed file or split your document.`
     );
   }
 
