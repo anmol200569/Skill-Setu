@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
+import { useAuth } from '../../context/AuthContext';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
-import { Button } from '../../components/ui/Button';
+import { buttonVariants, Button } from '../../components/ui/Button';
 import {
   Users,
   Sparkles,
@@ -11,24 +12,33 @@ import {
   Layers,
   GraduationCap,
   TrendingUp,
-  AlertTriangle,
   Clock,
-  ArrowRight
+  AlertCircle,
+  RefreshCw
 } from 'lucide-react';
-
-import { useAuth } from '../../context/AuthContext';
 
 export function AdminDashboardPage() {
   const { role } = useAuth();
   const [analytics, setAnalytics] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadAnalytics = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const data = await apiClient('/analytics/admin');
+      setAnalytics(data);
+    } catch (err: any) {
+      setError(err.message || 'Unable to load organization analytics.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    apiClient('/analytics/admin')
-      .then((data) => setAnalytics(data))
-      .catch((err) => console.warn('Admin analytics fetch failed:', err))
-      .finally(() => setIsLoading(false));
-  }, []);
+    loadAnalytics();
+  }, [loadAnalytics]);
 
   if (isLoading) {
     return (
@@ -43,9 +53,25 @@ export function AdminDashboardPage() {
     );
   }
 
-  const popularRoles = analytics?.popularRoles || [];
-  const commonGaps = analytics?.commonSkillGaps || [];
-  const recentActivity = analytics?.recentLearnerActivity || [];
+  if (error || !analytics) {
+    return (
+      <Card>
+        <CardContent className="py-14 text-center space-y-3">
+          <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
+          <h2 className="font-serif text-xl font-bold text-foreground">Analytics Unavailable</h2>
+          <p className="text-xs text-muted-foreground">{error || 'Could not retrieve organization analytics.'}</p>
+          <Button size="sm" variant="outline" onClick={loadAnalytics}>
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const popularRoles = analytics.popularRoles || [];
+  const commonGaps = analytics.commonSkillGaps || [];
+  const recentActivity = analytics.recentLearnerActivity || [];
 
   return (
     <div className="space-y-8">
@@ -53,7 +79,7 @@ export function AdminDashboardPage() {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-border">
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C]">
-            Administrator Studio
+            {role === 'admin' ? 'Administrator Studio' : 'Trainer Studio'}
           </span>
           <h1 className="text-3xl font-serif font-bold text-foreground mt-1">
             Organization Skill Intelligence
@@ -63,20 +89,22 @@ export function AdminDashboardPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {role === 'admin' && (
-            <Link to="/admin/competency">
-              <Button variant="outline" size="sm" className="flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-[#C2410C]" />
-                Manage Competencies
-              </Button>
+            <Link
+              to="/admin/competency"
+              className={buttonVariants({ variant: 'outline', size: 'sm', className: 'flex items-center gap-1.5' })}
+            >
+              <Layers className="w-4 h-4 text-[#C2410C]" />
+              Manage Competencies
             </Link>
           )}
-          <Link to="/admin/courses">
-            <Button size="sm" className="flex items-center gap-1.5">
-              <GraduationCap className="w-4 h-4" />
-              Manage Courses
-            </Button>
+          <Link
+            to="/admin/courses"
+            className={buttonVariants({ size: 'sm', className: 'flex items-center gap-1.5' })}
+          >
+            <GraduationCap className="w-4 h-4" />
+            Manage Courses
           </Link>
         </div>
       </div>
@@ -88,10 +116,10 @@ export function AdminDashboardPage() {
             <div>
               <div className="text-xs text-muted-foreground">Total Learners</div>
               <div className="text-2xl font-serif font-bold text-foreground mt-1">
-                {analytics?.totalLearners || 0}
+                {analytics.totalLearners ?? 0}
               </div>
             </div>
-            <div className="w-10 h-10 rounded-full bg-blue-500/10 text-blue-600 flex items-center justify-center">
+            <div className="w-10 h-10 rounded-full bg-[#1B2A4A]/10 text-[#1B2A4A] dark:text-blue-400 flex items-center justify-center">
               <Users className="w-5 h-5" />
             </div>
           </CardContent>
@@ -102,7 +130,7 @@ export function AdminDashboardPage() {
             <div>
               <div className="text-xs text-muted-foreground">AI Quizzes Active</div>
               <div className="text-2xl font-serif font-bold text-foreground mt-1">
-                {analytics?.totalQuizzesGenerated || 0}
+                {analytics.totalQuizzesGenerated ?? 0}
               </div>
             </div>
             <div className="w-10 h-10 rounded-full bg-purple-500/10 text-purple-600 flex items-center justify-center">
@@ -116,7 +144,7 @@ export function AdminDashboardPage() {
             <div>
               <div className="text-xs text-muted-foreground">Diagnostics Completed</div>
               <div className="text-2xl font-serif font-bold text-foreground mt-1">
-                {analytics?.totalAssessmentsCompleted || 0}
+                {analytics.totalAssessmentsCompleted ?? 0}
               </div>
             </div>
             <div className="w-10 h-10 rounded-full bg-green-500/10 text-green-600 flex items-center justify-center">
@@ -130,7 +158,9 @@ export function AdminDashboardPage() {
             <div>
               <div className="text-xs text-muted-foreground">Avg Platform Readiness</div>
               <div className="text-2xl font-serif font-bold text-[#C2410C] mt-1">
-                {analytics?.avgPlatformReadiness || 68}%
+                {analytics.avgPlatformReadiness !== null && analytics.avgPlatformReadiness !== undefined
+                  ? `${analytics.avgPlatformReadiness}%`
+                  : 'No data yet'}
               </div>
             </div>
             <div className="w-10 h-10 rounded-full bg-[#C2410C]/10 text-[#C2410C] flex items-center justify-center">
@@ -142,7 +172,6 @@ export function AdminDashboardPage() {
 
       {/* Grid: Common Gaps & Popular Target Roles */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Common Skill Gaps Table */}
         <Card className="lg:col-span-7">
           <CardHeader>
             <CardTitle className="text-base font-serif flex items-center justify-between">
@@ -176,7 +205,6 @@ export function AdminDashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Popular Roles Distribution */}
         <Card className="lg:col-span-5">
           <CardHeader>
             <CardTitle className="text-base font-serif">
@@ -184,15 +212,21 @@ export function AdminDashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {popularRoles.map((role: any, idx: number) => (
-              <div
-                key={idx}
-                className="p-3.5 rounded-lg border border-border bg-secondary/30 flex items-center justify-between text-xs"
-              >
-                <div className="font-semibold text-foreground">{role.roleTitle}</div>
-                <Badge variant="outline">{role.learnerCount} Aspirants</Badge>
+            {popularRoles.length === 0 ? (
+              <div className="text-center py-8 text-xs text-muted-foreground">
+                No career roles configured yet.
               </div>
-            ))}
+            ) : (
+              popularRoles.map((r: any, idx: number) => (
+                <div
+                  key={idx}
+                  className="p-3.5 rounded-lg border border-border bg-secondary/30 flex items-center justify-between text-xs"
+                >
+                  <div className="font-semibold text-foreground">{r.roleTitle}</div>
+                  <Badge variant="outline">{r.learnerCount} Aspirants</Badge>
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
       </div>
@@ -208,18 +242,18 @@ export function AdminDashboardPage() {
         <CardContent>
           {recentActivity.length === 0 ? (
             <div className="text-center py-8 text-xs text-muted-foreground">
-              No recent learner activities logged.
+              No recent learner quiz activities logged yet.
             </div>
           ) : (
             <div className="divide-y divide-border text-xs">
               {recentActivity.map((act: any) => (
-                <div key={act.id} className="py-3 flex items-center justify-between">
+                <div key={act.id} className="py-3 flex items-center justify-between gap-3">
                   <div>
                     <span className="font-semibold text-foreground">{act.learnerName}</span>
                     <span className="text-muted-foreground ml-2">{act.detail}</span>
                   </div>
-                  <span className="text-muted-foreground text-[11px]">
-                    {new Date(act.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  <span className="text-muted-foreground text-[11px] flex-shrink-0">
+                    {new Date(act.timestamp).toLocaleDateString()}
                   </span>
                 </div>
               ))}

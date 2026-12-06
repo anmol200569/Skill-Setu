@@ -1,70 +1,148 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { apiClient } from '../../lib/api';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
-import { User, Briefcase, Globe, Clock, CheckCircle2, Award, Save } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { CheckCircle2, Save, AlertCircle, RefreshCw } from 'lucide-react';
 
 export function ProfilePage() {
   const { user, profile, refreshProfile } = useAuth();
+  const { i18n } = useTranslation();
 
   const [fullName, setFullName] = useState(profile?.fullName || '');
   const [education, setEducation] = useState(profile?.education || '');
   const [experienceYears, setExperienceYears] = useState(profile?.experienceYears || 0);
+  const [currentStatus, setCurrentStatus] = useState<'student' | 'job_seeker' | 'employed' | 'career_changer'>(
+    profile?.currentStatus || 'student'
+  );
   const [currentRole, setCurrentRole] = useState(profile?.currentRole || '');
   const [targetRoleId, setTargetRoleId] = useState(profile?.targetRoleId || '');
+  const [careerGoals, setCareerGoals] = useState(profile?.careerGoals || '');
   const [preferredLanguage, setPreferredLanguage] = useState<'en' | 'hi'>(
-    (profile?.preferredLanguage as any) || 'en'
+    (profile?.preferredLanguage as 'en' | 'hi') || 'en'
   );
   const [weeklyStudyHours, setWeeklyStudyHours] = useState(profile?.weeklyStudyHours || 10);
   const [roles, setRoles] = useState<any[]>([]);
   const [userSkills, setUserSkills] = useState<any[]>([]);
 
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiClient<any[]>('/competency/roles')
-      .then((data) => setRoles(data || []))
-      .catch((err) => console.warn(err));
+    if (!profile) return;
+    setFullName(profile.fullName || '');
+    setEducation(profile.education || '');
+    setExperienceYears(profile.experienceYears ?? 0);
+    setCurrentStatus(profile.currentStatus || 'student');
+    setCurrentRole(profile.currentRole || '');
+    setTargetRoleId(profile.targetRoleId || '');
+    setCareerGoals(profile.careerGoals || '');
+    setPreferredLanguage((profile.preferredLanguage as 'en' | 'hi') || 'en');
+    setWeeklyStudyHours(profile.weeklyStudyHours ?? 10);
+  }, [profile]);
 
-    apiClient<any>('/profile')
-      .then((data) => {
-        setUserSkills(data?.userSkills || []);
-      })
-      .catch((err) => console.warn(err));
+  const loadProfileData = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const [rolesData, profileData] = await Promise.all([
+        apiClient<any[]>('/competency/roles'),
+        apiClient<any>('/profile')
+      ]);
+      setRoles(rolesData || []);
+      setUserSkills(profileData?.userSkills || []);
+      if (profileData?.profile) {
+        const p = profileData.profile;
+        setFullName(p.fullName || '');
+        setEducation(p.education || '');
+        setExperienceYears(p.experienceYears ?? 0);
+        setCurrentStatus(p.currentStatus || 'student');
+        setCurrentRole(p.currentRole || '');
+        setTargetRoleId(p.targetRoleId || rolesData?.[0]?.id || '');
+        setCareerGoals(p.careerGoals || '');
+        setPreferredLanguage(p.preferredLanguage || 'en');
+        setWeeklyStudyHours(p.weeklyStudyHours ?? 10);
+      }
+    } catch (err: any) {
+      setLoadError(err.message || 'Unable to load profile settings.');
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadProfileData();
+  }, [loadProfileData]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSaving(true);
+    setSaveError(null);
     setSaveSuccess(false);
 
+    if (fullName.trim().length < 2) {
+      setSaveError('Full name must be at least 2 characters.');
+      return;
+    }
+
+    setIsSaving(true);
     try {
       await apiClient('/profile', {
         method: 'PUT',
         body: JSON.stringify({
-          fullName,
-          education,
+          fullName: fullName.trim(),
+          education: education.trim() || 'Not specified',
           experienceYears: Number(experienceYears),
-          currentRole: currentRole || undefined,
+          currentStatus,
+          currentRole: currentRole.trim() || undefined,
           targetRoleId: targetRoleId || undefined,
+          careerGoals: careerGoals.trim() || undefined,
           preferredLanguage,
           weeklyStudyHours: Number(weeklyStudyHours)
         })
       });
 
+      i18n.changeLanguage(preferredLanguage);
+      localStorage.setItem('skill_setu_lang', preferredLanguage);
       await refreshProfile();
       setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
+      setTimeout(() => setSaveSuccess(false), 3500);
     } catch (err: any) {
-      alert('Failed to update profile: ' + err.message);
+      setSaveError(err.message || 'Failed to update profile.');
     } finally {
       setIsSaving(false);
     }
   };
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6 max-w-4xl mx-auto animate-pulse">
+        <div className="h-20 bg-card rounded-xl border border-border" />
+        <div className="h-64 bg-card rounded-xl border border-border" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <Card className="max-w-2xl mx-auto">
+        <CardContent className="py-12 text-center space-y-3">
+          <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
+          <h2 className="font-serif text-xl font-bold text-foreground">Profile Unavailable</h2>
+          <p className="text-xs text-muted-foreground">{loadError}</p>
+          <Button size="sm" variant="outline" onClick={loadProfileData}>
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-8 max-w-4xl mx-auto">
@@ -73,7 +151,7 @@ export function ProfilePage() {
           Learner Settings
         </span>
         <h1 className="text-3xl font-serif font-bold text-foreground mt-1">
-          Profile & Preferences
+          Profile &amp; Preferences
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
           Manage your career targets, study pace, and competency portfolio.
@@ -88,11 +166,13 @@ export function ProfilePage() {
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
+                id="profile-fullname"
                 label="Full Name"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
               />
               <Input
+                id="profile-email"
                 label="Account Email"
                 value={user?.email || ''}
                 disabled
@@ -101,36 +181,60 @@ export function ProfilePage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
+                id="profile-education"
                 label="Education / Degree"
                 value={education}
                 onChange={(e) => setEducation(e.target.value)}
               />
               <Input
+                id="profile-experience"
                 label="Years of Experience"
                 type="number"
                 min="0"
-                max="30"
+                max="50"
                 value={experienceYears}
                 onChange={(e) => setExperienceYears(parseInt(e.target.value, 10) || 0)}
               />
             </div>
 
-            <Input
-              label="Current Title / Role"
-              value={currentRole}
-              onChange={(e) => setCurrentRole(e.target.value)}
-            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="profile-status" className="block text-xs font-medium text-foreground/80 mb-1">
+                  Current Status
+                </label>
+                <select
+                  id="profile-status"
+                  value={currentStatus}
+                  onChange={(e) => setCurrentStatus(e.target.value as any)}
+                  className="w-full bg-secondary rounded-lg p-2.5 text-xs border border-border focus:ring-1 focus:ring-[#C2410C]"
+                >
+                  <option value="student">Student</option>
+                  <option value="job_seeker">Job Seeker</option>
+                  <option value="employed">Employed</option>
+                  <option value="career_changer">Career Switcher</option>
+                </select>
+              </div>
+              <Input
+                id="profile-current-role"
+                label="Current Title / Role"
+                value={currentRole}
+                onChange={(e) => setCurrentRole(e.target.value)}
+              />
+            </div>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base font-serif">Target Role & Preferences</CardTitle>
+            <CardTitle className="text-base font-serif">Target Role &amp; Preferences</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-foreground/80 mb-1">Target Career Role</label>
+              <label htmlFor="profile-target-role" className="block text-xs font-medium text-foreground/80 mb-1">
+                Target Career Role
+              </label>
               <select
+                id="profile-target-role"
                 value={targetRoleId}
                 onChange={(e) => setTargetRoleId(e.target.value)}
                 className="w-full bg-secondary rounded-lg p-2.5 text-xs border border-border focus:ring-1 focus:ring-[#C2410C]"
@@ -143,10 +247,21 @@ export function ProfilePage() {
               </select>
             </div>
 
+            <Input
+              id="profile-goals"
+              label="Career Goal / Timeline (Optional)"
+              placeholder="e.g. Transition into backend engineering within 6 months"
+              value={careerGoals}
+              onChange={(e) => setCareerGoals(e.target.value)}
+            />
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-foreground/80 mb-1">Preferred Language</label>
+                <label htmlFor="profile-language" className="block text-xs font-medium text-foreground/80 mb-1">
+                  Preferred Language
+                </label>
                 <select
+                  id="profile-language"
                   value={preferredLanguage}
                   onChange={(e) => setPreferredLanguage(e.target.value as any)}
                   className="w-full bg-secondary rounded-lg p-2.5 text-xs border border-border focus:ring-1 focus:ring-[#C2410C]"
@@ -157,17 +272,27 @@ export function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-foreground/80 mb-1">Weekly Study Hours</label>
+                <label htmlFor="profile-hours" className="block text-xs font-medium text-foreground/80 mb-1">
+                  Weekly Study Hours
+                </label>
                 <input
+                  id="profile-hours"
                   type="number"
-                  min="2"
-                  max="50"
+                  min="1"
+                  max="60"
                   value={weeklyStudyHours}
                   onChange={(e) => setWeeklyStudyHours(parseInt(e.target.value, 10) || 10)}
                   className="w-full bg-secondary rounded-lg p-2 text-xs border border-border focus:ring-1 focus:ring-[#C2410C]"
                 />
               </div>
             </div>
+
+            {saveError && (
+              <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{saveError}</span>
+              </div>
+            )}
 
             {saveSuccess && (
               <div className="p-3 rounded-lg bg-green-500/10 border border-green-500/20 text-green-600 text-xs flex items-center gap-2">

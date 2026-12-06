@@ -1,40 +1,36 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
-import { analyzeLearnerSkillGaps } from '../services/gapAnalysisEngine';
+import { analyzeLearnerSkillGaps, computeSkillGapMetrics } from '../services/gapAnalysisEngine';
 import { getPersonalizedRecommendations } from '../services/recommendationEngine';
 
 export async function getLearnerDashboardStats(req: Request, res: Response): Promise<void> {
   const userId = req.user!.id;
 
-  // Run independent Prisma queries and gap analysis concurrently using Promise.all
-  const [profile, gapAnalysis, enrollments, quizAttempts, recentAssessments] = await Promise.all([
-    // 1. Fetch Profile
-    prisma.profile.findUnique({
-      where: { userId },
-      include: { targetRole: true }
-    }),
-    // 2. Run Gap Analysis (now cached and non-blocking)
-    analyzeLearnerSkillGaps(userId),
-    // 3. Enrollments & Course Progress
-    prisma.enrollment.findMany({
-      where: { userId },
-      include: { course: true }
-    }),
-    // 4. Quiz Scores History
-    prisma.quizAttempt.findMany({
-      where: { userId },
-      include: { quiz: true },
-      orderBy: { submittedAt: 'desc' },
-      take: 10
-    }),
-    // 5. Recent Assessment Attempts
-    prisma.assessmentAttempt.findMany({
-      where: { userId },
-      include: { skill: true },
-      orderBy: { startedAt: 'desc' },
-      take: 5
-    })
-  ]);
+  const [profile, gapAnalysis, enrollments, quizAttempts, recentAssessments, totalCoursesAvailable] =
+    await Promise.all([
+      prisma.profile.findUnique({
+        where: { userId },
+        include: { targetRole: true }
+      }),
+      analyzeLearnerSkillGaps(userId),
+      prisma.enrollment.findMany({
+        where: { userId },
+        include: { course: true }
+      }),
+      prisma.quizAttempt.findMany({
+        where: { userId },
+        include: { quiz: true },
+        orderBy: { submittedAt: 'desc' },
+        take: 10
+      }),
+      prisma.assessmentAttempt.findMany({
+        where: { userId },
+        include: { skill: true },
+        orderBy: { startedAt: 'desc' },
+        take: 5
+      }),
+      prisma.course.count()
+    ]);
 
   // Radar Chart Data: top skills with current vs required
   const radarData = gapAnalysis.gaps.slice(0, 6).map((g) => ({
@@ -43,7 +39,6 @@ export async function getLearnerDashboardStats(req: Request, res: Response): Pro
     required: g.requiredLevel
   }));
 
-  // If fewer than 4 gaps, supplement with strengths
   if (radarData.length < 5) {
     for (const st of gapAnalysis.strengths.slice(0, 5 - radarData.length)) {
       radarData.push({
@@ -57,22 +52,22 @@ export async function getLearnerDashboardStats(req: Request, res: Response): Pro
   const completedCourses = enrollments.filter((e) => e.status === 'completed');
   const inProgressCourses = enrollments.filter((e) => e.status === 'in_progress');
 
-  // Sum estimated hours of completed and in-progress courses
   const totalLearningHours = enrollments.reduce((acc, curr) => {
     if (curr.status === 'completed') return acc + curr.course.estimatedHours;
-    if (curr.status === 'in_progress') return acc + Math.round(curr.course.estimatedHours * (curr.progressPercent / 100));
+    if (curr.status === 'in_progress') {
+      return acc + Math.round(curr.course.estimatedHours * (curr.progressPercent / 100));
+    }
     return acc;
   }, 0);
 
   const totalQuizzes = quizAttempts.length;
-  const avgQuizScore = totalQuizzes > 0
-    ? Math.round(quizAttempts.reduce((acc, q) => acc + q.scorePercentage, 0) / totalQuizzes)
-    : 0;
+  const avgQuizScore =
+    totalQuizzes > 0
+      ? Math.round(quizAttempts.reduce((acc, q) => acc + q.scorePercentage, 0) / totalQuizzes)
+      : 0;
 
-  // 7. Course Recommendations
   const recommendations = await getPersonalizedRecommendations(userId, gapAnalysis.gaps, 4);
 
-  // 8. Next Actions
   const suggestedNextActions = [];
   if (gapAnalysis.gaps.length > 0) {
     suggestedNextActions.push({
@@ -84,7 +79,7 @@ export async function getLearnerDashboardStats(req: Request, res: Response): Pro
   }
   if (recommendations.length > 0) {
     suggestedNextActions.push({
-      action: 'Start Learning Course',
+      action: 'Start Recommended Course',
       title: recommendations[0].course.title,
       description: recommendations[0].recommendationReason,
       link: `/courses/${recommendations[0].course.id}`
@@ -101,6 +96,7 @@ export async function getLearnerDashboardStats(req: Request, res: Response): Pro
     profile,
     overallReadiness: gapAnalysis.overallReadinessScore,
     targetRoleTitle: gapAnalysis.targetRoleTitle,
+    totalCoursesAvailable,
     completedCoursesCount: completedCourses.length,
     inProgressCoursesCount: inProgressCourses.length,
     totalLearningHours,
@@ -145,10 +141,20 @@ export async function getAdminAnalytics(req: Request, res: Response): Promise<vo
     prisma.user.findMany({
       where: { role: 'learner' },
       include: {
-        profile: { include: { targetRole: true } },
-        userSkills: { include: { skill: true } }
+        profile: {
+          include: {
+            targetRole: {
+              include: {
+                skillsRequired: {
+                  include: { skill: { include: { domain: true } } }
+                }
+              }
+            }
+          }
+        },
+        userSkills: { include: { skill: { include: { domain: true } } } }
       },
-      take: 100
+      take: 200
     }),
     prisma.role.findMany({
       include: { _count: { select: { profiles: true } } }
@@ -158,25 +164,55 @@ export async function getAdminAnalytics(req: Request, res: Response): Promise<vo
     })
   ]);
 
-  // Popular Roles
-  const popularRoles = roles.map((r) => ({
-    roleTitle: r.title,
-    learnerCount: r._count.profiles
-  })).sort((a, b) => b.learnerCount - a.learnerCount);
+  const popularRoles = roles
+    .map((r) => ({
+      roleTitle: r.title,
+      learnerCount: r._count.profiles
+    }))
+    .sort((a, b) => b.learnerCount - a.learnerCount);
 
-  // Common Skill Gaps across learners
+  // Compute real readiness & gaps across learners who have a target role or userSkills
   const skillGapFrequency = new Map<string, { count: number; totalGap: number }>();
+  const domainLearnerSets = new Map<string, Set<string>>();
+  const readinessScores: number[] = [];
+
   for (const user of users) {
     if (user.userSkills) {
       for (const us of user.userSkills) {
-        if (us.selfAssessedLevel < 3 || (us.verifiedScore !== null && us.verifiedScore < 3)) {
-          const prev = skillGapFrequency.get(us.skill.name) || { count: 0, totalGap: 0 };
-          const gap = Math.max(0, 3 - us.effectiveScore);
-          skillGapFrequency.set(us.skill.name, {
-            count: prev.count + 1,
-            totalGap: prev.totalGap + gap
-          });
+        const domainName = us.skill.domain?.name;
+        if (domainName) {
+          if (!domainLearnerSets.has(domainName)) domainLearnerSets.set(domainName, new Set());
+          domainLearnerSets.get(domainName)!.add(user.id);
         }
+      }
+    }
+
+    const targetRole = user.profile?.targetRole;
+    if (targetRole && targetRole.skillsRequired.length > 0) {
+      const formattedReqs = targetRole.skillsRequired.map((r) => ({
+        skillId: r.skillId,
+        skillCode: r.skill.code,
+        skillName: r.skill.name,
+        domainName: r.skill.domain.name,
+        requiredProficiency: r.requiredProficiency,
+        priority: r.priority as any,
+        weight: r.weight
+      }));
+      const formattedSkills = user.userSkills.map((us) => ({
+        skillId: us.skillId,
+        selfAssessedLevel: us.selfAssessedLevel,
+        verifiedScore: us.verifiedScore
+      }));
+
+      const metrics = computeSkillGapMetrics(formattedReqs, formattedSkills);
+      readinessScores.push(metrics.overallReadinessScore);
+
+      for (const g of metrics.gaps) {
+        const prev = skillGapFrequency.get(g.skillName) || { count: 0, totalGap: 0 };
+        skillGapFrequency.set(g.skillName, {
+          count: prev.count + 1,
+          totalGap: prev.totalGap + g.gap
+        });
       }
     }
   }
@@ -190,17 +226,17 @@ export async function getAdminAnalytics(req: Request, res: Response): Promise<vo
     .sort((a, b) => b.gapFrequency - a.gapFrequency)
     .slice(0, 8);
 
-  // Domain Distribution
   const domainDistribution = domains.map((d) => ({
     domainName: d.name,
     skillCount: d._count.skills,
-    learnerCount: Math.round(totalLearners * 0.4) // Proportional estimate
+    learnerCount: domainLearnerSets.get(d.name)?.size ?? 0
   }));
 
-  // Average Platform Readiness Estimate
-  const avgPlatformReadiness = totalLearners > 0 ? 68 : 0;
+  const avgPlatformReadiness =
+    readinessScores.length > 0
+      ? Math.round(readinessScores.reduce((sum, s) => sum + s, 0) / readinessScores.length)
+      : null;
 
-  // Recent Activity Feed
   const recentQuizLogs = await prisma.quizAttempt.findMany({
     include: { user: { include: { profile: true } }, quiz: true },
     orderBy: { submittedAt: 'desc' },
@@ -226,4 +262,73 @@ export async function getAdminAnalytics(req: Request, res: Response): Promise<vo
     domainDistribution,
     recentLearnerActivity
   });
+}
+
+export async function getAdminLearners(_req: Request, res: Response): Promise<void> {
+  const learners = await prisma.user.findMany({
+    where: { role: 'learner' },
+    include: {
+      profile: {
+        include: {
+          targetRole: {
+            include: {
+              skillsRequired: {
+                include: { skill: { include: { domain: true } } }
+              }
+            }
+          }
+        }
+      },
+      userSkills: true,
+      _count: {
+        select: {
+          assessmentAttempts: true,
+          quizAttempts: true,
+          enrollments: true
+        }
+      }
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 100
+  });
+
+  const formatted = learners.map((u) => {
+    let readinessScore: number | null = null;
+    const role = u.profile?.targetRole;
+    if (role && role.skillsRequired.length > 0) {
+      const metrics = computeSkillGapMetrics(
+        role.skillsRequired.map((r) => ({
+          skillId: r.skillId,
+          skillCode: r.skill.code,
+          skillName: r.skill.name,
+          domainName: r.skill.domain.name,
+          requiredProficiency: r.requiredProficiency,
+          priority: r.priority as any,
+          weight: r.weight
+        })),
+        u.userSkills.map((us) => ({
+          skillId: us.skillId,
+          selfAssessedLevel: us.selfAssessedLevel,
+          verifiedScore: us.verifiedScore
+        }))
+      );
+      readinessScore = metrics.overallReadinessScore;
+    }
+
+    return {
+      id: u.id,
+      email: u.email,
+      fullName: u.profile?.fullName || null,
+      isOnboarded: u.profile?.isOnboarded ?? false,
+      currentStatus: u.profile?.currentStatus ?? null,
+      targetRoleTitle: u.profile?.targetRole?.title ?? null,
+      readinessScore,
+      assessmentsCount: u._count.assessmentAttempts,
+      quizzesCount: u._count.quizAttempts,
+      enrollmentsCount: u._count.enrollments,
+      joinedAt: u.createdAt.toISOString()
+    };
+  });
+
+  res.json(formatted);
 }

@@ -9,19 +9,29 @@ export const ALLOWED_MIME_TYPES = [
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'text/plain',
-  'application/octet-stream' // fallback for some browsers uploading txt or pptx
+  'application/octet-stream'
 ];
 
-export const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.pptx', '.txt', '.ppt'];
+export const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.pptx', '.txt'];
 
-export function validateFileMetadata(filename: string, mimeType: string, sizeBytes: number): void {
+export function validateFileMetadata(filename: string, _mimeType: string, sizeBytes: number): void {
   if (sizeBytes > MAX_FILE_SIZE_BYTES) {
-    throw new Error(`File size ${(sizeBytes / (1024 * 1024)).toFixed(2)} MB exceeds maximum allowed limit of 10 MB.`);
+    throw new Error(
+      `File size ${(sizeBytes / (1024 * 1024)).toFixed(2)} MB exceeds maximum allowed limit of 10 MB.`
+    );
   }
 
-  const ext = filename.substring(filename.lastIndexOf('.')).toLowerCase();
+  const dotIdx = filename.lastIndexOf('.');
+  const ext = dotIdx !== -1 ? filename.substring(dotIdx).toLowerCase() : '';
+
+  if (ext === '.ppt') {
+    throw new Error(
+      'Legacy binary .ppt files are not supported. Please save or export as .pptx or .pdf and try again.'
+    );
+  }
+
   if (!ALLOWED_EXTENSIONS.includes(ext)) {
-    throw new Error(`Unsupported file extension: ${ext}. Allowed formats: PDF, DOCX, PPTX, TXT.`);
+    throw new Error(`Unsupported file extension: ${ext || 'none'}. Allowed formats: PDF, DOCX, PPTX, TXT.`);
   }
 }
 
@@ -30,7 +40,8 @@ export async function extractTextFromBuffer(
   filename: string,
   _mimeType?: string
 ): Promise<string> {
-  const ext = filename.substring(filename.lastIndexOf('.')).toLowerCase();
+  const dotIdx = filename.lastIndexOf('.');
+  const ext = dotIdx !== -1 ? filename.substring(dotIdx).toLowerCase() : '';
 
   switch (ext) {
     case '.pdf': {
@@ -44,38 +55,46 @@ export async function extractTextFromBuffer(
     }
 
     case '.pptx': {
-      // PPTX files are zip archives containing xml files under ppt/slides/
+      let slideTexts: string[] = [];
       try {
         const zip = new AdmZip(buffer);
         const zipEntries = zip.getEntries();
-        const slideTexts: string[] = [];
+        slideTexts = [];
 
         for (const entry of zipEntries) {
           if (entry.entryName.startsWith('ppt/slides/slide') && entry.entryName.endsWith('.xml')) {
             const xmlContent = entry.getData().toString('utf8');
-            // Extract text inside XML tags
             const textOnly = xmlContent.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
             if (textOnly) {
               slideTexts.push(textOnly);
             }
           }
         }
-
-        if (slideTexts.length > 0) {
-          return slideTexts.join('\n\n');
-        }
       } catch (err: any) {
-        console.warn('PPTX zip parsing warning:', err.message);
+        throw new Error(`Failed to read PPTX presentation archive: ${err?.message || 'corrupt or encrypted file'}`);
       }
-      return 'Presentation content successfully extracted.';
+
+      if (slideTexts.length === 0) {
+        throw new Error(
+          'No readable text slides were found in this PPTX file. If slides contain only images, please paste notes or export a searchable PDF.'
+        );
+      }
+
+      return slideTexts.join('\n\n');
     }
 
     case '.txt': {
       return buffer.toString('utf8').trim();
     }
 
+    case '.ppt': {
+      throw new Error(
+        'Legacy binary .ppt files are not supported. Please save or export as .pptx or .pdf and try again.'
+      );
+    }
+
     default:
-      throw new Error(`Unsupported file type: ${ext}`);
+      throw new Error(`Unsupported file type: ${ext || 'unknown'}`);
   }
 }
 
@@ -94,7 +113,6 @@ export function chunkText(text: string, maxChunkLength: number = 4000, overlap: 
     let endIndex = startIndex + maxChunkLength;
 
     if (endIndex < text.length) {
-      // Find nearest paragraph or sentence boundary
       const lastBreak = text.lastIndexOf('\n\n', endIndex);
       if (lastBreak > startIndex + maxChunkLength / 2) {
         endIndex = lastBreak;
