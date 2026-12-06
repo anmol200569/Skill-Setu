@@ -148,7 +148,7 @@ Copy `.env.example` to `.env` at the repo root (do **not** commit real credentia
 7. **Security, Parity & UX Highlights:**
    - **Routes & Parity:** Includes `/skill-gaps`, `/roadmap` (alias to `/learning-path`), `/search`, `CompareRoleModal`, and `?roleId=` filtering on `/api/v1/courses/recommendations`.
    - **Polish & Accessibility:** Global `ErrorBoundary`, lazy-loaded Recharts radar chart, dynamic page titles/meta descriptions, bilingual EN/HI UI (`hi.json`/`en.json` parity-tested), keyboard-accessible dropzones, and empty-state CTAs.
-   - **Cost Protection & Safety:** Per-user minute rate limits and daily caps on AI Mentor (`10/min`, `40/day`) and AI Quiz (`5/min`, `15/day`), strict `.pdf`/`.docx`/`.pptx` client+server upload validation, and restricted production CORS (`CORS_ORIGIN` + `https://turbo-amber-ue8igyf.vercel.app`).
+   - **Cost Protection & Safety:** Per-user minute rate limits and daily caps on AI Mentor (`10/min`, `40/day`) and AI Quiz (`5/min`, `15/day`), strict `4 MB` `.pdf`/`.docx`/`.pptx`/`.txt` client+server upload validation, strict production CORS (`CORS_ORIGIN` + `https://turbo-amber-ue8igyf.vercel.app`), and project-scoped `*.vercel.app` CORS in Vercel Preview deployments.
 
 ---
 

@@ -290,24 +290,97 @@ describe('Task 4: Cost Protection, Upload Validation & Production Security', () 
   });
 
   describe('Production CORS & Frontend Secret Safety', () => {
-    it('restricts CORS in production to configured and live Vercel domains only', () => {
+    it('keeps production CORS strict while allowing project-scoped *.vercel.app previews in preview deployments', () => {
+      // Production (VERCEL_ENV='production' or undefined): strictly configured + live prod domain only
       expect(
-        isOriginAllowed('https://turbo-amber-ue8igyf.vercel.app', 'production', 'https://custom.skillsetu.app')
+        isOriginAllowed(
+          'https://turbo-amber-ue8igyf.vercel.app',
+          'production',
+          'https://custom.skillsetu.app',
+          'production'
+        )
       ).toBe(true);
       expect(
-        isOriginAllowed('https://custom.skillsetu.app', 'production', 'https://custom.skillsetu.app')
+        isOriginAllowed(
+          'https://custom.skillsetu.app',
+          'production',
+          'https://custom.skillsetu.app',
+          'production'
+        )
       ).toBe(true);
 
-      // Must block arbitrary third-party domains, arbitrary vercel previews, and localhost in prod
+      // Must block preview URLs, arbitrary vercel apps, third-party domains, and localhost in production
       expect(
-        isOriginAllowed('https://evil-attacker.com', 'production', 'https://turbo-amber-ue8igyf.vercel.app')
+        isOriginAllowed(
+          'https://skill-setu-git-fix-make-it-work-anmol200569s-projects.vercel.app',
+          'production',
+          'https://turbo-amber-ue8igyf.vercel.app',
+          'production'
+        )
       ).toBe(false);
       expect(
-        isOriginAllowed('https://random-app.vercel.app', 'production', 'https://turbo-amber-ue8igyf.vercel.app')
+        isOriginAllowed(
+          'https://evil-attacker.com',
+          'production',
+          'https://turbo-amber-ue8igyf.vercel.app',
+          'production'
+        )
       ).toBe(false);
       expect(
-        isOriginAllowed('http://localhost:5173', 'production', 'https://turbo-amber-ue8igyf.vercel.app')
+        isOriginAllowed(
+          'https://random-app.vercel.app',
+          'production',
+          'https://turbo-amber-ue8igyf.vercel.app',
+          'production'
+        )
       ).toBe(false);
+      expect(
+        isOriginAllowed(
+          'http://localhost:5173',
+          'production',
+          'https://turbo-amber-ue8igyf.vercel.app',
+          'production'
+        )
+      ).toBe(false);
+
+      // Vercel Preview (VERCEL_ENV='preview'): allows this project's *.vercel.app previews (and VERCEL_URL/BRANCH_URL)
+      expect(
+        isOriginAllowed(
+          'https://skill-setu-git-fix-make-it-work-anmol200569s-projects.vercel.app',
+          'production',
+          '',
+          'preview'
+        )
+      ).toBe(true);
+      expect(
+        isOriginAllowed(
+          'https://turbo-amber-ue8igyf-abc123def.vercel.app',
+          'production',
+          '',
+          'preview'
+        )
+      ).toBe(true);
+      expect(
+        isOriginAllowed(
+          'https://skill-setu-abc123-team.vercel.app',
+          'production',
+          '',
+          'preview',
+          { vercelUrl: 'skill-setu-abc123-team.vercel.app' }
+        )
+      ).toBe(true);
+
+      // Even in preview, blocks unrelated *.vercel.app apps, spoofed subdomains, and third-party sites
+      expect(isOriginAllowed('https://random-app.vercel.app', 'production', '', 'preview')).toBe(
+        false
+      );
+      expect(
+        isOriginAllowed('https://my-skill-setu.vercel.app', 'production', '', 'preview')
+      ).toBe(false);
+      expect(
+        isOriginAllowed('https://skill-setu.evil.vercel.app', 'production', '', 'preview')
+      ).toBe(false);
+      expect(isOriginAllowed('https://evil-attacker.com', 'production', '', 'preview')).toBe(false);
 
       // Localhost allowed in dev
       expect(isOriginAllowed('http://localhost:5173', 'development', '')).toBe(true);

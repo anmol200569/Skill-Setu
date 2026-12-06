@@ -8,11 +8,59 @@ import { generalRateLimiter } from './middleware/rateLimiter';
 import { errorHandler } from './middleware/error';
 
 const PRODUCTION_ALLOWED_ORIGINS = ['https://turbo-amber-ue8igyf.vercel.app'];
+const PROJECT_PREVIEW_HOST_REGEX =
+  /^(skill-setu|turbo-amber-ue8igyf|temporary-turbo-amber-ue8igyf)(-[a-z0-9-]+)*\.vercel\.app$/;
+
+function buildVercelPreviewOrigins(vercelEnvVars: {
+  vercelUrl?: string;
+  vercelBranchUrl?: string;
+}): string[] {
+  const out: string[] = [];
+  for (const host of [vercelEnvVars.vercelUrl, vercelEnvVars.vercelBranchUrl]) {
+    const trimmed = (host || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    if (trimmed && trimmed.endsWith('.vercel.app') && !trimmed.includes('/')) {
+      out.push(`https://${trimmed}`);
+    }
+  }
+  return out;
+}
+
+export function isProjectVercelPreviewOrigin(
+  origin: string,
+  vercelEnvVars: { vercelUrl?: string; vercelBranchUrl?: string } = {}
+): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== 'https:' || parsed.port) {
+    return false;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  const normalized = `https://${hostname}`;
+  const dynamicPreviewOrigins = buildVercelPreviewOrigins(vercelEnvVars).map((o) =>
+    o.toLowerCase()
+  );
+  if (dynamicPreviewOrigins.includes(normalized)) {
+    return true;
+  }
+
+  return PROJECT_PREVIEW_HOST_REGEX.test(hostname);
+}
 
 export function isOriginAllowed(
   origin: string | undefined,
   env: string,
-  configuredCorsOrigin: string
+  configuredCorsOrigin: string,
+  vercelEnv: string | undefined = process.env.VERCEL_ENV,
+  vercelEnvVars: { vercelUrl?: string; vercelBranchUrl?: string } = {
+    vercelUrl: process.env.VERCEL_URL,
+    vercelBranchUrl: process.env.VERCEL_BRANCH_URL
+  }
 ): boolean {
   if (!origin) return true;
 
@@ -27,7 +75,17 @@ export function isOriginAllowed(
   }
 
   if (env === 'production') {
-    return PRODUCTION_ALLOWED_ORIGINS.includes(normalizedOrigin);
+    if (PRODUCTION_ALLOWED_ORIGINS.includes(normalizedOrigin)) {
+      return true;
+    }
+
+    // In Vercel Preview deployments (NODE_ENV=production & VERCEL_ENV=preview),
+    // allow *.vercel.app preview URLs for this project only while keeping production strict.
+    if (vercelEnv === 'preview') {
+      return isProjectVercelPreviewOrigin(normalizedOrigin, vercelEnvVars);
+    }
+
+    return false;
   }
 
   // Allow localhost origins in development and test environments only
