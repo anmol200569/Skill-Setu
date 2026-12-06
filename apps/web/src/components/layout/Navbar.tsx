@@ -19,9 +19,11 @@ import {
   Sparkles,
   Layers,
   GraduationCap,
-  Users
+  Users,
+  TrendingUp
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { NavbarSearch } from './NavbarSearch';
 
 interface NavbarProps {
   mode?: 'learner' | 'admin';
@@ -46,9 +48,10 @@ export function Navbar({ mode = 'learner' }: NavbarProps) {
 
   const learnerLinks = [
     { name: t('nav.dashboard'), to: '/dashboard', icon: LayoutDashboard },
-    { name: t('nav.assessments'), to: '/assessments', icon: Target },
+    { name: t('nav.skillGaps'), to: '/skill-gaps', icon: TrendingUp },
+    { name: t('nav.learningPath'), to: '/roadmap', icon: Route },
     { name: t('nav.courses'), to: '/courses', icon: BookOpen },
-    { name: t('nav.learningPath'), to: '/learning-path', icon: Route },
+    { name: t('nav.assessments'), to: '/assessments', icon: Target },
     { name: t('nav.quizzes'), to: '/quizzes', icon: Sparkles },
     { name: t('nav.profile'), to: '/profile', icon: UserIcon }
   ];
@@ -93,20 +96,23 @@ export function Navbar({ mode = 'learner' }: NavbarProps) {
           </Link>
         </div>
 
-        {/* Center Links if logged in (desktop) */}
-        {user && (
-          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-5 text-sm font-medium">
+        {/* Center Links (desktop) */}
+        {user ? (
+          <nav aria-label="Primary navigation" className="hidden xl:flex items-center gap-4 text-xs font-medium">
             <Link to="/dashboard" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
               {t('nav.dashboard')}
             </Link>
-            <Link to="/assessments" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
-              {t('nav.assessments')}
+            <Link to="/skill-gaps" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
+              {t('nav.skillGaps')}
+            </Link>
+            <Link to="/roadmap" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
+              {t('nav.learningPath')}
             </Link>
             <Link to="/courses" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
               {t('nav.courses')}
             </Link>
-            <Link to="/learning-path" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
-              {t('nav.learningPath')}
+            <Link to="/assessments" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
+              {t('nav.assessments')}
             </Link>
             <Link to="/quizzes" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
               {t('nav.quizzes')}
@@ -118,10 +124,18 @@ export function Navbar({ mode = 'learner' }: NavbarProps) {
               </Link>
             )}
           </nav>
+        ) : (
+          <nav aria-label="Public navigation" className="hidden md:flex items-center gap-5 text-sm font-medium">
+            <Link to="/courses" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
+              {t('nav.courses')}
+            </Link>
+          </nav>
         )}
 
-        {/* Right Actions */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {/* Right Actions + Search */}
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <NavbarSearch className="hidden md:block w-44 lg:w-52" />
+
           <button
             type="button"
             onClick={toggleLanguage}
@@ -188,6 +202,7 @@ export function Navbar({ mode = 'learner' }: NavbarProps) {
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="md:hidden border-t border-border bg-card px-4 py-4 space-y-3 shadow-lg">
+          <NavbarSearch onNavigate={() => setMobileMenuOpen(false)} />
           {user ? (
             <>
               <nav aria-label="Mobile navigation" className="space-y-1">

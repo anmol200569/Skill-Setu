@@ -1,12 +1,14 @@
 {
   "nav": {
     "dashboard": "Dashboard",
+    "skillGaps": "Skill Gaps",
     "assessments": "Assessments",
-    "courses": "Course Catalogue",
-    "learningPath": "Learning Path",
+    "courses": "Courses",
+    "learningPath": "Roadmap",
     "quizzes": "AI Quizzes",
     "profile": "Profile",
     "admin": "Admin Studio",
+    "searchPlaceholder": "Search courses & skills...",
     "login": "Log In",
     "signup": "Get Started",
     "logout": "Log Out"

@@ -117,11 +117,13 @@ export async function getCourseById(req: Request, res: Response): Promise<void> 
 export async function getRecommendedCourses(req: Request, res: Response): Promise<void> {
   const userId = req.user!.id;
   const limit = parseInt((req.query.limit as string) || '6', 10);
+  const roleId = (req.query.roleId as string) || undefined;
 
   try {
-    const gapResult = await analyzeLearnerSkillGaps(userId);
+    const gapResult = await analyzeLearnerSkillGaps(userId, roleId);
     const recommendations = await getPersonalizedRecommendations(userId, gapResult.gaps, limit);
     res.json({
+      targetRoleId: gapResult.targetRoleId,
       targetRoleTitle: gapResult.targetRoleTitle,
       readinessScore: gapResult.overallReadinessScore,
       recommendations

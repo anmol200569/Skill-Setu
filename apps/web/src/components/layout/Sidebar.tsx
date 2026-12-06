@@ -12,7 +12,8 @@ import {
   Shield,
   Layers,
   GraduationCap,
-  Users
+  Users,
+  TrendingUp
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -26,9 +27,10 @@ export function Sidebar({ mode = 'learner' }: SidebarProps) {
 
   const learnerNav = [
     { name: t('nav.dashboard'), to: '/dashboard', icon: LayoutDashboard },
-    { name: t('nav.assessments'), to: '/assessments', icon: Target },
+    { name: t('nav.skillGaps'), to: '/skill-gaps', icon: TrendingUp },
+    { name: t('nav.learningPath'), to: '/roadmap', icon: Route },
     { name: t('nav.courses'), to: '/courses', icon: BookOpen },
-    { name: t('nav.learningPath'), to: '/learning-path', icon: Route },
+    { name: t('nav.assessments'), to: '/assessments', icon: Target },
     { name: t('nav.quizzes'), to: '/quizzes', icon: Sparkles },
     { name: t('nav.profile'), to: '/profile', icon: User }
   ];

@@ -17,10 +17,12 @@ const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then(
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
 const AuthCallbackPage = lazy(() => import('./pages/AuthCallbackPage').then((m) => ({ default: m.AuthCallbackPage })));
 const OnboardingPage = lazy(() => import('./pages/OnboardingPage').then((m) => ({ default: m.OnboardingPage })));
+const SearchPage = lazy(() => import('./pages/SearchPage').then((m) => ({ default: m.SearchPage })));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 // Learner pages
 const DashboardPage = lazy(() => import('./pages/learner/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const SkillGapsPage = lazy(() => import('./pages/learner/SkillGapsPage').then((m) => ({ default: m.SkillGapsPage })));
 const AssessmentsPage = lazy(() => import('./pages/learner/AssessmentsPage').then((m) => ({ default: m.AssessmentsPage })));
 const CoursesPage = lazy(() => import('./pages/learner/CoursesPage').then((m) => ({ default: m.CoursesPage })));
 const CourseDetailPage = lazy(() => import('./pages/learner/CourseDetailPage').then((m) => ({ default: m.CourseDetailPage })));
@@ -82,10 +84,11 @@ export function App() {
           }
         />
 
-        {/* Public or Learner Course Browsing */}
+        {/* Public or Learner Course Browsing & Search */}
         <Route element={<PublicOrLearnerLayout />}>
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/courses/:id" element={<CourseDetailPage />} />
+          <Route path="/search" element={<SearchPage />} />
         </Route>
 
         {/* Learner Protected Routes */}
@@ -97,7 +100,9 @@ export function App() {
           }
         >
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/skill-gaps" element={<SkillGapsPage />} />
           <Route path="/assessments" element={<AssessmentsPage />} />
+          <Route path="/roadmap" element={<LearningPathPage />} />
           <Route path="/learning-path" element={<LearningPathPage />} />
           <Route path="/quizzes" element={<QuizzesPage key="list" />} />
           <Route path="/quizzes/generator" element={<QuizzesPage key="generator" openGenerator />} />

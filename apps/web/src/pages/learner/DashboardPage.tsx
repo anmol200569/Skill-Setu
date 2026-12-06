@@ -25,8 +25,10 @@ import {
   Award,
   AlertCircle,
   RefreshCw,
-  FileCheck
+  FileCheck,
+  GitCompare
 } from 'lucide-react';
+import { CompareRoleModal } from '../../components/analytics/CompareRoleModal';
 
 export function DashboardPage() {
   const { profile } = useAuth();
@@ -34,6 +36,7 @@ export function DashboardPage() {
   const [stats, setStats] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
 
   const loadDashboard = useCallback(async (showSpinner = true) => {
     if (showSpinner) {
@@ -111,6 +114,15 @@ export function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setIsCompareOpen(true)}
+            className="flex items-center gap-1.5"
+          >
+            <GitCompare className="w-4 h-4 text-[#C2410C]" />
+            <span>Compare Role</span>
+          </Button>
           <Link
             to="/assessments"
             className={buttonVariants({ variant: 'outline', size: 'sm', className: 'flex items-center gap-1.5' })}
@@ -225,8 +237,8 @@ export function DashboardPage() {
           <CardHeader>
             <CardTitle className="text-base font-serif flex items-center justify-between">
               <span>Ranked Priority Skill Gaps</span>
-              <Link to="/assessments" className="text-xs font-sans text-[#C2410C] hover:underline">
-                View All Diagnostics
+              <Link to="/skill-gaps" className="text-xs font-sans text-[#C2410C] hover:underline">
+                View All Skill Gaps
               </Link>
             </CardTitle>
           </CardHeader>
@@ -425,6 +437,14 @@ export function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      <CompareRoleModal
+        isOpen={isCompareOpen}
+        onClose={() => setIsCompareOpen(false)}
+        currentRoleId={stats.targetRoleId || profile?.targetRoleId || undefined}
+        currentRoleTitle={stats.targetRoleTitle || profile?.targetRoleName || undefined}
+        onRoleSwitched={() => void loadDashboard(true)}
+      />
     </div>
   );
 }

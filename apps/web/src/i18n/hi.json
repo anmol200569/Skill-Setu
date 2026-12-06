@@ -1,12 +1,14 @@
 {
   "nav": {
     "dashboard": "डैशबोर्ड",
+    "skillGaps": "कौशल अंतराल",
     "assessments": "कौशल मूल्यांकन",
-    "courses": "पाठ्यक्रम सूची",
-    "learningPath": "लर्निंग पाथ",
+    "courses": "पाठ्यक्रम",
+    "learningPath": "रोडमैप",
     "quizzes": "AI क्विज़",
     "profile": "प्रोफ़ाइल",
     "admin": "व्यवस्थापक स्टूडियो",
+    "searchPlaceholder": "कोर्स और कौशल खोजें...",
     "login": "लॉग इन",
     "signup": "शुरू करें",
     "logout": "लॉग आउट"

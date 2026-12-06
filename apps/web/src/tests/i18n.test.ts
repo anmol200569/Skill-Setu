@@ -7,6 +7,15 @@ describe('Internationalization Translation Dictionaries', () => {
     expect(en.nav.dashboard).toBe('Dashboard');
     expect(hi.nav.dashboard).toBe('डैशबोर्ड');
 
+    expect(en.nav.skillGaps).toBe('Skill Gaps');
+    expect(hi.nav.skillGaps).toBe('कौशल अंतराल');
+
+    expect(en.nav.learningPath).toBe('Roadmap');
+    expect(hi.nav.learningPath).toBe('रोडमैप');
+
+    expect(en.nav.searchPlaceholder).toBeDefined();
+    expect(hi.nav.searchPlaceholder).toBeDefined();
+
     expect(en.nav.assessments).toBe('Assessments');
     expect(hi.nav.assessments).toBe('कौशल मूल्यांकन');
 

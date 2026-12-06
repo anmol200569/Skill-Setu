@@ -95,6 +95,7 @@ export async function getLearnerDashboardStats(req: Request, res: Response): Pro
   res.json({
     profile,
     overallReadiness: gapAnalysis.overallReadinessScore,
+    targetRoleId: gapAnalysis.targetRoleId,
     targetRoleTitle: gapAnalysis.targetRoleTitle,
     totalCoursesAvailable,
     completedCoursesCount: completedCourses.length,

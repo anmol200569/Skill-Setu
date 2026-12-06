@@ -30,11 +30,14 @@ export function Footer() {
               <Link to="/dashboard" className="hover:text-[#C2410C] transition-colors">
                 Dashboard
               </Link>
+              <Link to="/skill-gaps" className="hover:text-[#C2410C] transition-colors">
+                Skill Gaps
+              </Link>
+              <Link to="/roadmap" className="hover:text-[#C2410C] transition-colors">
+                Roadmap
+              </Link>
               <Link to="/assessments" className="hover:text-[#C2410C] transition-colors">
                 Assessments
-              </Link>
-              <Link to="/learning-path" className="hover:text-[#C2410C] transition-colors">
-                Learning Path
               </Link>
               <Link to="/quizzes" className="hover:text-[#C2410C] transition-colors">
                 AI Quizzes
