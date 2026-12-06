@@ -13,6 +13,7 @@ import {
 import { authenticate } from '../../middleware/auth';
 import { requireTrainerOrAdmin } from '../../middleware/rbac';
 import { aiRateLimiter } from '../../middleware/rateLimiter';
+import { asyncHandler } from '../../utils/asyncHandler';
 
 const router = Router();
 
@@ -25,19 +26,19 @@ const upload = multer({
 router.use(authenticate);
 
 // Document upload & text extraction
-router.post('/upload', upload.single('file'), uploadStudyMaterial);
+router.post('/upload', upload.single('file'), asyncHandler(uploadStudyMaterial));
 
 // Generate quiz via Gemini backend
-router.post('/generate', aiRateLimiter, generateQuiz);
+router.post('/generate', aiRateLimiter, asyncHandler(generateQuiz));
 
 // Quiz listing & attempt
-router.get('/', listQuizzes);
-router.get('/:id', getQuizById);
-router.post('/submit', submitQuiz);
-router.get('/:id/export-pdf', exportQuizPdfEndpoint);
+router.get('/', asyncHandler(listQuizzes));
+router.get('/:id', asyncHandler(getQuizById));
+router.post('/submit', asyncHandler(submitQuiz));
+router.get('/:id/export-pdf', asyncHandler(exportQuizPdfEndpoint));
 
 // Trainer / Admin management
-router.put('/:id', requireTrainerOrAdmin, updateQuiz);
-router.delete('/:id', requireTrainerOrAdmin, deleteQuiz);
+router.put('/:id', requireTrainerOrAdmin, asyncHandler(updateQuiz));
+router.delete('/:id', requireTrainerOrAdmin, asyncHandler(deleteQuiz));
 
 export default router;

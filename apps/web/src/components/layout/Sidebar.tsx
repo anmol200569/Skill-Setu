@@ -35,7 +35,9 @@ export function Sidebar({ mode = 'learner' }: SidebarProps) {
 
   const adminNav = [
     { name: 'Analytics Hub', to: '/admin', icon: LayoutDashboard },
-    { name: 'Competency Framework', to: '/admin/competency', icon: Layers },
+    ...(role === 'admin'
+      ? [{ name: 'Competency Framework', to: '/admin/competency', icon: Layers }]
+      : []),
     { name: 'Course Library', to: '/admin/courses', icon: GraduationCap },
     { name: 'Quiz Management', to: '/admin/quizzes', icon: Sparkles },
     { name: 'Learner Cohorts', to: '/admin/learners', icon: Users }

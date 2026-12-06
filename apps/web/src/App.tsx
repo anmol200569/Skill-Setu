@@ -89,7 +89,14 @@ export function App() {
         }
       >
         <Route index element={<AdminDashboardPage />} />
-        <Route path="competency" element={<CompetencyManagerPage />} />
+        <Route
+          path="competency"
+          element={
+            <ProtectedRoute allowedRoles={['admin']}>
+              <CompetencyManagerPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="courses" element={<CourseManagerPage />} />
         <Route path="quizzes" element={<QuizManagerPage />} />
         <Route path="learners" element={<AdminDashboardPage />} />

@@ -11,95 +11,81 @@ import {
 import { generateQuizPdf } from '../services/quizExportService';
 import { quizGenerateInputSchema, submitQuizAttemptSchema } from '@skill-setu/shared';
 
+import { AppError } from '../middleware/error';
+
 export async function uploadStudyMaterial(req: Request, res: Response): Promise<void> {
   const userId = req.user!.id;
   const file = req.file;
 
   if (!file) {
-    res.status(400).json({ error: 'BadRequest', message: 'No file uploaded' });
-    return;
+    throw new AppError('No file uploaded', 400, 'BadRequest');
   }
 
   try {
     validateFileMetadata(file.originalname, file.mimetype, file.size);
+  } catch (err: any) {
+    throw new AppError(err.message || 'Invalid file', 400, 'UploadError');
+  }
 
-    const extractedText = await extractTextFromBuffer(
+  let extractedText = '';
+  try {
+    extractedText = await extractTextFromBuffer(
       file.buffer,
       file.originalname,
       file.mimetype
     );
-
-    if (!extractedText || extractedText.length < 10) {
-      res.status(400).json({
-        error: 'ExtractionError',
-        message: 'Could not extract readable text content from the uploaded document.'
-      });
-      return;
-    }
-
-    const upload = await prisma.upload.create({
-      data: {
-        userId,
-        originalFilename: file.originalname,
-        storedFilename: `${Date.now()}-${file.originalname}`,
-        mimeType: file.mimetype,
-        sizeBytes: file.size,
-        extractedText
-      }
-    });
-
-    res.json({
-      uploadId: upload.id,
-      filename: file.originalname,
-      sizeBytes: file.size,
-      textLength: extractedText.length,
-      preview: extractedText.slice(0, 500) + '...',
-      extractedText
-    });
   } catch (err: any) {
-    res.status(400).json({
-      error: 'UploadError',
-      message: err.message || 'File processing failed'
-    });
+    throw new AppError(err.message || 'Failed to read document text', 400, 'ExtractionError');
   }
+
+  if (!extractedText || extractedText.length < 10) {
+    throw new AppError(
+      'Could not extract readable text content from the uploaded document.',
+      400,
+      'ExtractionError'
+    );
+  }
+
+  const upload = await prisma.upload.create({
+    data: {
+      userId,
+      originalFilename: file.originalname,
+      storedFilename: `${Date.now()}-${file.originalname}`,
+      mimeType: file.mimetype,
+      sizeBytes: file.size,
+      extractedText
+    }
+  });
+
+  res.json({
+    uploadId: upload.id,
+    filename: file.originalname,
+    sizeBytes: file.size,
+    textLength: extractedText.length,
+    preview: extractedText.slice(0, 500) + '...',
+    extractedText
+  });
 }
 
 export async function generateQuiz(req: Request, res: Response): Promise<void> {
   const userId = req.user!.id;
   const userRole = req.user!.role;
+  const validated = quizGenerateInputSchema.parse(req.body);
 
-  let validated;
-  try {
-    validated = quizGenerateInputSchema.parse(req.body);
-  } catch (err: any) {
-    res.status(400).json({
-      error: 'ValidationError',
-      message: err.errors ? err.errors.map((e: any) => `${e.path.join('.') || 'input'}: ${e.message}`).join(', ') : (err.message || 'Invalid quiz parameters')
-    });
-    return;
-  }
+  const quiz = await generateAndSaveQuiz({
+    creatorId: userId,
+    creatorRole: userRole,
+    title: validated.title,
+    topicOrText: validated.topicOrText,
+    questionCount: validated.questionCount,
+    difficulty: validated.difficulty,
+    language: validated.language,
+    allowedTypes: validated.allowedTypes,
+    sourceType: validated.sourceType,
+    sourceFilename: validated.sourceFilename
+  });
 
-  try {
-    const quiz = await generateAndSaveQuiz({
-      creatorId: userId,
-      creatorRole: userRole,
-      title: validated.title,
-      topicOrText: validated.topicOrText,
-      questionCount: validated.questionCount,
-      difficulty: validated.difficulty,
-      language: validated.language,
-      allowedTypes: validated.allowedTypes,
-      sourceType: validated.sourceType,
-      sourceFilename: validated.sourceFilename
-    });
-
-    res.status(201).json(quiz);
-  } catch (err: any) {
-    res.status(500).json({
-      error: 'QuizGenerationError',
-      message: err.message || 'Failed to generate quiz with AI model'
-    });
-  }
+  res.status(201).json(quiz);
 }
 
 export async function listQuizzes(req: Request, res: Response): Promise<void> {
@@ -158,8 +144,10 @@ export async function getQuizById(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // If learner is fetching, hide correctAnswers before submission
   const isTrainerOrAdmin = userRole === 'admin' || userRole === 'trainer';
+  if (!quiz.isPublished && !isTrainerOrAdmin && quiz.creatorId !== req.user!.id) {
+    throw new AppError('Quiz not found', 404, 'NotFound');
+  }
 
   res.json({
     ...quiz,
@@ -191,7 +179,10 @@ export async function submitQuiz(req: Request, res: Response): Promise<void> {
 
     res.json(evaluation);
   } catch (err: any) {
-    res.status(400).json({ error: 'QuizSubmissionError', message: err.message });
+    if (err.message === 'Quiz not found') {
+      throw new AppError('Quiz not found', 404, 'NotFound');
+    }
+    throw new AppError(err.message || 'Failed to submit quiz', 400, 'QuizSubmissionError');
   }
 }
 

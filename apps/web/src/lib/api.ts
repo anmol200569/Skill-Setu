@@ -24,6 +24,18 @@ export async function getAuthHeaders(): Promise<HeadersInit> {
   return headers;
 }
 
+export class ApiError extends Error {
+  status: number;
+  code: string;
+
+  constructor(message: string, status = 500, code = 'ApiError') {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.name = 'ApiError';
+  }
+}
+
 export async function apiClient<T>(
   endpoint: string,
   options: RequestInit = {}
@@ -48,17 +60,28 @@ export async function apiClient<T>(
     delete h['Content-Type'];
   }
 
-  const response = await fetch(url, config);
+  let response: Response;
+  try {
+    response = await fetch(url, config);
+  } catch {
+    throw new ApiError(
+      'Unable to reach the Skill Setu server. Please check your internet connection and try again.',
+      0,
+      'NetworkError'
+    );
+  }
 
   if (!response.ok) {
-    let errorDetail = 'Request failed';
+    let errorDetail = 'Request failed. Please try again.';
+    let errorCode = 'ApiError';
     try {
       const errorJson = await response.json();
-      errorDetail = errorJson.message || errorJson.error || response.statusText;
+      errorCode = errorJson.error || errorCode;
+      errorDetail = errorJson.message || errorJson.error || response.statusText || errorDetail;
     } catch {
-      errorDetail = response.statusText;
+      errorDetail = response.statusText || errorDetail;
     }
-    throw new Error(errorDetail);
+    throw new ApiError(errorDetail, response.status, errorCode);
   }
 
   // Handle blob or json

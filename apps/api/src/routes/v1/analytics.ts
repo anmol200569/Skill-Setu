@@ -2,15 +2,16 @@ import { Router } from 'express';
 import { getLearnerDashboardStats, getAdminAnalytics } from '../../controllers/analyticsController';
 import { authenticate } from '../../middleware/auth';
 import { requireTrainerOrAdmin } from '../../middleware/rbac';
+import { asyncHandler } from '../../utils/asyncHandler';
 
 const router = Router();
 
 router.use(authenticate);
 
 // Learner dashboard metrics
-router.get('/learner', getLearnerDashboardStats);
+router.get('/learner', asyncHandler(getLearnerDashboardStats));
 
 // Admin / Trainer organization-level analytics
-router.get('/admin', requireTrainerOrAdmin, getAdminAnalytics);
+router.get('/admin', requireTrainerOrAdmin, asyncHandler(getAdminAnalytics));
 
 export default router;

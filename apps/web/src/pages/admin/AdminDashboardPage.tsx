@@ -16,7 +16,10 @@ import {
   ArrowRight
 } from 'lucide-react';
 
+import { useAuth } from '../../context/AuthContext';
+
 export function AdminDashboardPage() {
+  const { role } = useAuth();
   const [analytics, setAnalytics] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -61,12 +64,14 @@ export function AdminDashboardPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Link to="/admin/competency">
-            <Button variant="outline" size="sm" className="flex items-center gap-1.5">
-              <Layers className="w-4 h-4 text-[#C2410C]" />
-              Manage Competencies
-            </Button>
-          </Link>
+          {role === 'admin' && (
+            <Link to="/admin/competency">
+              <Button variant="outline" size="sm" className="flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-[#C2410C]" />
+                Manage Competencies
+              </Button>
+            </Link>
+          )}
           <Link to="/admin/courses">
             <Button size="sm" className="flex items-center gap-1.5">
               <GraduationCap className="w-4 h-4" />
