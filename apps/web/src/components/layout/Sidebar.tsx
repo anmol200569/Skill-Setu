@@ -64,7 +64,7 @@ export function Sidebar({ mode = 'learner' }: SidebarProps) {
                   cn(
                     'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
                     isActive
-                      ? 'bg-[#C2410C]/10 text-[#C2410C] font-semibold border-l-4 border-[#C2410C] pl-2'
+                      ? 'bg-[#C2410C]/10 text-[#C2410C] dark:text-orange-300 font-semibold border-l-4 border-[#C2410C] pl-2'
                       : 'text-foreground/75 hover:bg-muted hover:text-foreground'
                   )
                 }

@@ -69,7 +69,7 @@ export function Navbar({ mode = 'learner' }: NavbarProps) {
   const mobileLinks = mode === 'admin' ? adminLinks : learnerLinks;
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/75">
+    <header className="sticky top-0 z-40 w-full border-b border-border bg-background/95 shadow-card backdrop-blur supports-[backdrop-filter]:bg-background/75">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-md focus:bg-[#C2410C] focus:px-3 focus:py-1.5 focus:text-xs focus:font-semibold focus:text-white focus:outline-none"
@@ -104,37 +104,59 @@ export function Navbar({ mode = 'learner' }: NavbarProps) {
 
         {/* Center Links (desktop) */}
         {user ? (
-          <nav aria-label="Primary navigation" className="hidden xl:flex items-center gap-4 text-xs font-medium">
-            <Link to="/dashboard" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
-              {t('nav.dashboard')}
-            </Link>
-            <Link to="/skill-gaps" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
-              {t('nav.skillGaps')}
-            </Link>
-            <Link to="/roadmap" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
-              {t('nav.learningPath')}
-            </Link>
-            <Link to="/courses" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
-              {t('nav.courses')}
-            </Link>
-            <Link to="/assessments" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
-              {t('nav.assessments')}
-            </Link>
-            <Link to="/quizzes" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
-              {t('nav.quizzes')}
-            </Link>
+          <nav aria-label="Primary navigation" className="hidden xl:flex items-center gap-1.5 text-xs font-medium">
+            {[
+              { to: '/dashboard', label: t('nav.dashboard') },
+              { to: '/skill-gaps', label: t('nav.skillGaps') },
+              { to: '/roadmap', label: t('nav.learningPath') },
+              { to: '/courses', label: t('nav.courses') },
+              { to: '/assessments', label: t('nav.assessments') },
+              { to: '/quizzes', label: t('nav.quizzes') },
+            ].map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) =>
+                  `px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap ${
+                    isActive
+                      ? 'bg-[#C2410C]/10 text-[#C2410C] dark:text-orange-300 font-semibold'
+                      : 'text-foreground/80 hover:text-[#C2410C] dark:hover:text-orange-300 hover:bg-muted/60'
+                  }`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ))}
             {(role === 'admin' || role === 'trainer') && (
-              <Link to="/admin" className="text-[#C2410C] font-semibold flex items-center gap-1 hover:underline whitespace-nowrap">
+              <NavLink
+                to="/admin"
+                className={({ isActive }) =>
+                  `px-2.5 py-1.5 rounded-md font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${
+                    isActive
+                      ? 'bg-[#C2410C]/15 text-[#C2410C] dark:text-orange-300'
+                      : 'text-[#C2410C] dark:text-orange-400 hover:bg-[#C2410C]/10'
+                  }`
+                }
+              >
                 <Shield className="w-3.5 h-3.5" />
                 {t('nav.admin')}
-              </Link>
+              </NavLink>
             )}
           </nav>
         ) : (
           <nav aria-label="Public navigation" className="hidden md:flex items-center gap-5 text-sm font-medium">
-            <Link to="/courses" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
+            <NavLink
+              to="/courses"
+              className={({ isActive }) =>
+                `px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap ${
+                  isActive
+                    ? 'bg-[#C2410C]/10 text-[#C2410C] dark:text-orange-300 font-semibold'
+                    : 'text-foreground/80 hover:text-[#C2410C] dark:hover:text-orange-300'
+                }`
+              }
+            >
               {t('nav.courses')}
-            </Link>
+            </NavLink>
           </nav>
         )}
 

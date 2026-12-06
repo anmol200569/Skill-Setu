@@ -151,7 +151,7 @@ export function CourseDetailPage() {
       : course.skillsCovered;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-6 editorial-enter">
       <Link
         to="/courses"
         className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
@@ -160,7 +160,7 @@ export function CourseDetailPage() {
         Back to Course Catalogue
       </Link>
 
-      <Card>
+      <Card className="shadow-card">
         <CardHeader className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{course.provider}</Badge>

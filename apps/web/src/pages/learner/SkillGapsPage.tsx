@@ -125,9 +125,9 @@ export function SkillGapsPage() {
   );
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 editorial-enter">
       {/* Header Banner */}
-      <div className="p-6 sm:p-8 rounded-2xl border border-border bg-card shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      <div className="p-6 sm:p-8 rounded-2xl border border-border bg-card shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C] dark:text-orange-400">
             {t('skillGaps.eyebrow', 'Competency Gap Matrix')}
@@ -143,7 +143,7 @@ export function SkillGapsPage() {
         <div className="flex flex-wrap items-center gap-3">
           <div className="px-4 py-2 rounded-xl border border-border bg-secondary/40 text-center">
             <div className="text-[11px] text-muted-foreground">{t('skillGaps.readiness', 'Readiness')}</div>
-            <div className="text-xl font-serif font-bold text-[#C2410C] dark:text-orange-400">
+            <div className="text-xl font-serif font-bold tabular-nums text-[#C2410C] dark:text-orange-400">
               {analysis.overallReadinessScore}%
             </div>
           </div>
