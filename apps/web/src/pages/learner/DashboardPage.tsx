@@ -107,17 +107,17 @@ export function DashboardPage() {
     topGaps.length > 0 ? `/assessments?skillId=${topGaps[0].skillId}` : '/assessments';
 
   return (
-    <div className="space-y-8">
-      {/* Top Welcome Banner — Single Primary CTA */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-6 border-b border-border">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C] dark:text-orange-400">
+    <div className="space-y-8 editorial-enter">
+      {/* Top Hero Banner — Single Primary CTA */}
+      <div className="rounded-2xl border border-border bg-card p-6 sm:p-7 shadow-card flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+        <div className="space-y-1.5">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#C2410C] dark:text-orange-400">
             {t('dashboard.eyebrow', 'AI Skill Intelligence Dashboard')}
           </span>
-          <h1 className="text-3xl font-serif font-bold text-foreground mt-1">
+          <h1 className="text-3xl font-serif font-bold text-foreground">
             {t('dashboard.welcome')}, {profile?.fullName || 'Learner'}
           </h1>
-          <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground mt-1">
+          <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
             <span>
               {t('dashboard.targeting', 'Targeting')}:{' '}
               <strong className="text-foreground">
@@ -127,7 +127,7 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => setIsCompareOpen(true)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C] dark:text-orange-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C] rounded px-1"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C2410C] dark:text-orange-300 bg-[#C2410C]/10 hover:bg-[#C2410C]/15 px-2.5 py-1 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]"
             >
               <GitCompare className="w-3.5 h-3.5" />
               <span>{t('dashboard.compareRole', 'Compare Role')}</span>
@@ -137,7 +137,7 @@ export function DashboardPage() {
 
         <Link
           to={primaryDiagnosticHref}
-          className={buttonVariants({ size: 'md', className: 'flex items-center gap-2 font-semibold shadow-sm' })}
+          className={buttonVariants({ size: 'lg', className: 'flex items-center gap-2 font-semibold shadow-sm w-full md:w-auto' })}
         >
           <Award className="w-4 h-4" />
           <span>{t('dashboard.takeDiagnostic', 'Take Diagnostic')}</span>
@@ -146,7 +146,7 @@ export function DashboardPage() {
       </div>
 
       {/* Metric Tiles */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
         <Card>
           <CardContent className="p-5 flex items-center justify-between">
             <div>
@@ -261,23 +261,37 @@ export function DashboardPage() {
                 </Link>
               </div>
             ) : (
-              topGaps.slice(0, 4).map((gap: any) => (
-                <Link
-                  key={gap.skillId}
-                  to={`/assessments?skillId=${gap.skillId}`}
-                  className="p-3.5 rounded-lg border border-border bg-secondary/30 hover:border-[#C2410C]/50 flex items-center justify-between gap-2 transition-colors"
-                >
-                  <div>
-                    <div className="font-semibold text-sm text-foreground">{gap.skillName}</div>
-                    <div className="text-xs text-muted-foreground">
-                      Current: {gap.currentLevel}/5 • Required: {gap.requiredLevel}/5 • {gap.domainName}
+              topGaps.slice(0, 4).map((gap: any) => {
+                const fillPct = Math.min(
+                  100,
+                  Math.max(8, Math.round(((gap.currentLevel || 0) / Math.max(1, gap.requiredLevel || 5)) * 100))
+                );
+                return (
+                  <Link
+                    key={gap.skillId}
+                    to={`/assessments?skillId=${gap.skillId}`}
+                    className="block p-3.5 rounded-xl border border-border bg-secondary/35 hover:border-[#C2410C]/50 hover:bg-secondary/60 space-y-2 transition-all"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-sm text-foreground">{gap.skillName}</div>
+                        <div className="text-xs text-muted-foreground tabular-nums">
+                          Current: {gap.currentLevel}/5 • Required: {gap.requiredLevel}/5 • {gap.domainName}
+                        </div>
+                      </div>
+                      <Badge variant={gap.priority === 'critical' ? 'critical' : gap.priority === 'high' ? 'high' : 'medium'}>
+                        Gap -{gap.gap}
+                      </Badge>
                     </div>
-                  </div>
-                  <Badge variant={gap.priority === 'critical' ? 'critical' : gap.priority === 'high' ? 'high' : 'medium'}>
-                    Gap -{gap.gap}
-                  </Badge>
-                </Link>
-              ))
+                    <div className="h-1.5 w-full rounded-full bg-border/60 overflow-hidden">
+                      <div
+                        className="h-full bg-[#C2410C] rounded-full transition-all"
+                        style={{ width: `${fillPct}%` }}
+                      />
+                    </div>
+                  </Link>
+                );
+              })
             )}
 
             {stats.aiExplanation && (

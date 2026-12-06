@@ -5,7 +5,7 @@ import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardContent } from '../../components/ui/Card';
 import { Modal } from '../../components/ui/Modal';
-import { Trash2, Eye, EyeOff, Pencil, AlertCircle, RefreshCw, Sparkles } from 'lucide-react';
+import { Trash2, Eye, EyeOff, Pencil, Search, AlertCircle, RefreshCw, Sparkles } from 'lucide-react';
 
 interface EditableQuestion {
   id?: string;
@@ -20,6 +20,7 @@ interface EditableQuestion {
 
 export function QuizManagerPage() {
   const [quizzes, setQuizzes] = useState<any[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -225,20 +226,53 @@ export function QuizManagerPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="bg-card rounded-xl border border-border overflow-x-auto">
-          <table className="w-full text-left text-xs min-w-[640px]">
-            <thead className="bg-secondary/60 text-muted-foreground font-semibold border-b border-border">
-              <tr>
-                <th className="p-3.5">Title</th>
-                <th className="p-3.5">Creator</th>
-                <th className="p-3.5">Questions</th>
-                <th className="p-3.5">Attempts</th>
-                <th className="p-3.5">Status</th>
-                <th className="p-3.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {quizzes.map((q) => (
+        <div className="space-y-4">
+          <div className="bg-card p-3.5 rounded-xl border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative w-full max-w-sm">
+              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search quizzes by title, creator, or difficulty..."
+                aria-label="Filter quizzes"
+                className="w-full bg-secondary rounded-lg pl-9 pr-3 py-1.5 text-xs border border-border focus:outline-none focus:ring-2 focus:ring-[#C2410C]"
+              />
+            </div>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {quizzes.filter((q) =>
+                !searchQuery.trim()
+                  ? true
+                  : q.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                    (q.creatorEmail || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+                    (q.difficulty || '').toLowerCase().includes(searchQuery.toLowerCase())
+              ).length}{' '}
+              of {quizzes.length} quizzes
+            </span>
+          </div>
+
+          <div className="bg-card rounded-xl border border-border overflow-x-auto shadow-card">
+            <table className="w-full text-left text-xs min-w-[640px]">
+              <thead className="bg-secondary/70 text-muted-foreground font-semibold border-b border-border">
+                <tr>
+                  <th className="p-3.5">Title</th>
+                  <th className="p-3.5">Creator</th>
+                  <th className="p-3.5">Questions</th>
+                  <th className="p-3.5">Attempts</th>
+                  <th className="p-3.5">Status</th>
+                  <th className="p-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border tabular-nums">
+                {quizzes
+                  .filter((q) =>
+                    !searchQuery.trim()
+                      ? true
+                      : q.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        (q.creatorEmail || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        (q.difficulty || '').toLowerCase().includes(searchQuery.toLowerCase())
+                  )
+                  .map((q) => (
                 <tr key={q.id} className="hover:bg-muted/40 transition-colors">
                   <td className="p-3.5 font-medium text-foreground max-w-xs truncate">
                     {q.title}
@@ -294,6 +328,7 @@ export function QuizManagerPage() {
               ))}
             </tbody>
           </table>
+        </div>
         </div>
       )}
 

@@ -125,9 +125,9 @@ export function AdminLearnersPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="bg-card rounded-xl border border-border overflow-x-auto">
+        <div className="bg-card rounded-xl border border-border overflow-x-auto shadow-card">
           <table className="w-full text-left text-xs min-w-[680px]">
-            <thead className="bg-secondary/60 text-muted-foreground font-semibold border-b border-border">
+            <thead className="bg-secondary/70 text-muted-foreground font-semibold border-b border-border">
               <tr>
                 <th className="p-3.5">Learner</th>
                 <th className="p-3.5">Target Role</th>

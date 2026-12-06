@@ -592,8 +592,9 @@ export function AssessmentsPage() {
             </div>
 
             <div className="space-y-2.5">
-              {questions[currentQuestionIdx].options.map((opt) => {
+              {questions[currentQuestionIdx].options.map((opt, optIdx) => {
                 const isSelected = (selectedAnswers[questions[currentQuestionIdx].id] || []).includes(opt.id);
+                const optionLabel = String.fromCharCode(65 + optIdx);
                 return (
                   <button
                     key={opt.id}
@@ -608,17 +609,19 @@ export function AssessmentsPage() {
                     className={`w-full text-left p-3.5 rounded-xl border text-xs transition-all flex items-start gap-3 ${
                       isSelected
                         ? 'border-[#C2410C] bg-[#C2410C]/10 text-foreground ring-1 ring-[#C2410C]'
-                        : 'border-border bg-card text-foreground/80 hover:bg-secondary/60'
+                        : 'border-border bg-card text-foreground/85 hover:bg-secondary/60'
                     }`}
                   >
                     <div
-                      className={`w-4 h-4 rounded mt-0.5 border flex items-center justify-center flex-shrink-0 ${
-                        isSelected ? 'bg-[#C2410C] border-[#C2410C] text-white' : 'border-muted-foreground'
+                      className={`w-5 h-5 rounded-md mt-0.5 border flex items-center justify-center flex-shrink-0 font-bold text-[10px] ${
+                        isSelected
+                          ? 'bg-[#C2410C] border-[#C2410C] text-white'
+                          : 'border-border bg-secondary text-muted-foreground'
                       }`}
                     >
-                      {isSelected && <CheckCircle2 className="w-3 h-3" />}
+                      {isSelected ? <CheckCircle2 className="w-3 h-3" /> : optionLabel}
                     </div>
-                    <span>{opt.text}</span>
+                    <span className="leading-relaxed">{opt.text}</span>
                   </button>
                 );
               })}

@@ -379,19 +379,23 @@ export function AIChatDrawer() {
 
           {/* Prompt suggestions if few messages */}
           {messages.length <= 2 && (
-            <div className="px-3 py-2 border-t border-border/50 bg-secondary/20 flex flex-col gap-1 text-[11px]">
-              <span className="text-[10px] uppercase font-semibold text-muted-foreground">Quick queries</span>
-              {quickQuestions.map((q, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => handleSend(q)}
-                  className="text-left text-foreground/80 hover:text-[#C2410C] flex items-center justify-between py-0.5 truncate"
-                >
-                  <span className="truncate">{q}</span>
-                  <ArrowRight className="w-3 h-3 flex-shrink-0 ml-1 text-muted-foreground" />
-                </button>
-              ))}
+            <div className="px-3.5 py-2.5 border-t border-border/60 bg-secondary/30 space-y-2 text-[11px]">
+              <span className="block text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
+                Suggested Prompts
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {quickQuestions.map((q, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => handleSend(q)}
+                    className="text-left bg-card border border-border hover:border-[#C2410C]/50 hover:text-[#C2410C] dark:hover:text-orange-300 rounded-full px-2.5 py-1 flex items-center gap-1 transition-colors max-w-full"
+                  >
+                    <span className="truncate">{q}</span>
+                    <ArrowRight className="w-3 h-3 flex-shrink-0 text-muted-foreground" />
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 

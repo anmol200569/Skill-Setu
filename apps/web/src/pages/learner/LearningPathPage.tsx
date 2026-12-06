@@ -140,9 +140,9 @@ export function LearningPathPage() {
   const overallPercent = courses.length > 0 ? Math.round((completedCount / courses.length) * 100) : 0;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 editorial-enter">
       {/* Header Banner */}
-      <div className="p-6 sm:p-8 rounded-2xl border border-border bg-card shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      <div className="p-6 sm:p-8 rounded-2xl border border-border bg-card shadow-card flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Badge variant="default" className="text-xs">
@@ -236,28 +236,29 @@ export function LearningPathPage() {
                   <CardHeader className="pb-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C]">
+                        <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C] dark:text-orange-400">
                           Step {item.step}
                         </span>
-                        <Badge variant="outline">{item.course.provider}</Badge>
-                        <Badge variant={isDone ? 'success' : isInProgress ? 'high' : 'neutral'}>
+                        <Badge variant="outline">{item.course.difficulty}</Badge>
+                        <Badge variant="neutral">{item.course.provider}</Badge>
+                        <Badge variant={isDone ? 'success' : isInProgress ? 'high' : 'outline'}>
                           {isDone ? 'Completed' : isInProgress ? 'In Progress' : 'Not Started'}
                         </Badge>
                       </div>
 
-                      <div className="text-xs text-muted-foreground flex items-center gap-2">
+                      <div className="text-xs text-muted-foreground flex items-center gap-2 tabular-nums">
                         <Clock className="w-3.5 h-3.5" />
                         <span>{item.course.estimatedHours} hours</span>
                       </div>
                     </div>
 
-                    <CardTitle className="text-base font-serif mt-1">
+                    <CardTitle className="text-lg font-serif mt-1.5">
                       {item.course.title}
                     </CardTitle>
 
-                    <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                    <div className="p-3 rounded-lg bg-[#FAF8F4] dark:bg-secondary/50 border border-border/70 text-xs text-muted-foreground mt-2 leading-relaxed">
                       <strong className="text-foreground">Why Recommended:</strong> {item.reason}
-                    </p>
+                    </div>
                   </CardHeader>
 
                   <CardContent className="border-t border-border mt-3 pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">

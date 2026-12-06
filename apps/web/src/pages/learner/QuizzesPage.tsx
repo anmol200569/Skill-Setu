@@ -724,17 +724,29 @@ export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean
             </div>
           </div>
         ) : (
-          <div className="space-y-6 py-2">
-            <div className="flex items-center justify-between text-xs text-muted-foreground border-b border-border pb-2">
-              <span>Question {currentIdx + 1} of {quizQuestions.length}</span>
-              <div className="flex items-center gap-2">
-                <span className="flex items-center gap-1">
-                  <Clock className="w-3 h-3" />
-                  {timeSpent}s
+          <div className="space-y-5 py-2">
+            <div className="space-y-2 border-b border-border pb-3">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="font-semibold text-foreground tabular-nums">
+                  Question {currentIdx + 1} of {quizQuestions.length}
                 </span>
-                <span className="font-mono text-[10px] bg-secondary px-2 py-0.5 rounded">
-                  {quizQuestions[currentIdx].topicTag}
-                </span>
+                <div className="flex items-center gap-2 tabular-nums">
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    {timeSpent}s
+                  </span>
+                  <Badge variant="outline" className="font-mono text-[10px]">
+                    {quizQuestions[currentIdx].topicTag}
+                  </Badge>
+                </div>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+                <div
+                  className="h-full bg-[#C2410C] transition-all duration-300"
+                  style={{
+                    width: `${Math.round(((currentIdx + 1) / Math.max(1, quizQuestions.length)) * 100)}%`
+                  }}
+                />
               </div>
             </div>
 
@@ -750,8 +762,9 @@ export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean
             </div>
 
             <div className="space-y-2.5">
-              {quizQuestions[currentIdx].options.map((opt) => {
+              {quizQuestions[currentIdx].options.map((opt, optIdx) => {
                 const isSelected = (userSelections[quizQuestions[currentIdx].id] || []).includes(opt.id);
+                const optionLabel = String.fromCharCode(65 + optIdx);
                 return (
                   <button
                     key={opt.id}
@@ -766,17 +779,19 @@ export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean
                     className={`w-full text-left p-3.5 rounded-xl border text-xs transition-all flex items-start gap-3 ${
                       isSelected
                         ? 'border-[#C2410C] bg-[#C2410C]/10 text-foreground ring-1 ring-[#C2410C]'
-                        : 'border-border bg-card text-foreground/80 hover:bg-secondary/60'
+                        : 'border-border bg-card text-foreground/85 hover:bg-secondary/60'
                     }`}
                   >
                     <div
-                      className={`w-4 h-4 rounded mt-0.5 border flex items-center justify-center flex-shrink-0 ${
-                        isSelected ? 'bg-[#C2410C] border-[#C2410C] text-white' : 'border-muted-foreground'
+                      className={`w-5 h-5 rounded-md mt-0.5 border flex items-center justify-center flex-shrink-0 font-bold text-[10px] ${
+                        isSelected
+                          ? 'bg-[#C2410C] border-[#C2410C] text-white'
+                          : 'border-border bg-secondary text-muted-foreground'
                       }`}
                     >
-                      {isSelected && <CheckCircle2 className="w-3 h-3" />}
+                      {isSelected ? <CheckCircle2 className="w-3 h-3" /> : optionLabel}
                     </div>
-                    <span>{opt.text}</span>
+                    <span className="leading-relaxed">{opt.text}</span>
                   </button>
                 );
               })}

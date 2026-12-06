@@ -185,7 +185,7 @@ export function CoursesPage() {
       )}
 
       {/* Filter & Search Bar */}
-      <div className="bg-card p-4 rounded-xl border border-border shadow-sm space-y-4">
+      <div className="bg-card p-4 sm:p-5 rounded-2xl border border-border shadow-card space-y-4">
         <form onSubmit={handleSearchSubmit} className="flex gap-2">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-3" />
@@ -195,7 +195,7 @@ export function CoursesPage() {
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t('courses.searchPlaceholder', 'Search by topic, skill (e.g. React, SQL, RAG), or provider...')}
               aria-label={t('courses.searchBtn', 'Search courses')}
-              className="w-full bg-secondary rounded-lg pl-9 pr-4 py-2 text-sm border border-border focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
+              className="w-full bg-secondary rounded-xl pl-9 pr-4 py-2 text-sm border border-border focus:outline-none focus:ring-2 focus:ring-[#C2410C]"
             />
           </div>
           <Button type="submit" size="sm" className="font-semibold px-4">
@@ -203,45 +203,52 @@ export function CoursesPage() {
           </Button>
         </form>
 
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-border/60 text-xs">
-          <div className="flex items-center gap-1.5 text-muted-foreground font-medium">
-            <Filter className="w-3.5 h-3.5" />
-            <span>{t('courses.filters', 'Filters:')}</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border/60 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5 text-muted-foreground font-medium">
+              <Filter className="w-3.5 h-3.5" />
+              <span>{t('courses.filters', 'Filters:')}</span>
+            </div>
+
+            <select
+              aria-label="Filter by difficulty"
+              value={difficultyFilter}
+              onChange={(e) => setDifficultyFilter(e.target.value)}
+              className="bg-secondary rounded-lg px-2.5 py-1.5 border border-border text-xs focus:outline-none focus:ring-2 focus:ring-[#C2410C]"
+            >
+              <option value="all">{t('courses.allDifficulties', 'All Difficulties')}</option>
+              <option value="Beginner">{t('common.beginner', 'Beginner')}</option>
+              <option value="Intermediate">{t('common.intermediate', 'Intermediate')}</option>
+              <option value="Advanced">{t('common.advanced', 'Advanced')}</option>
+            </select>
+
+            <select
+              aria-label="Filter by language"
+              value={languageFilter}
+              onChange={(e) => setLanguageFilter(e.target.value)}
+              className="bg-secondary rounded-lg px-2.5 py-1.5 border border-border text-xs focus:outline-none focus:ring-2 focus:ring-[#C2410C]"
+            >
+              <option value="all">{t('courses.allLanguages', 'All Languages')}</option>
+              <option value="English">English</option>
+              <option value="Hindi">Hindi / Hinglish</option>
+              <option value="Bilingual">Bilingual</option>
+            </select>
+
+            <label className="flex items-center gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground">
+              <input
+                type="checkbox"
+                checked={freeOnly}
+                onChange={(e) => setFreeOnly(e.target.checked)}
+                className="rounded accent-[#C2410C]"
+              />
+              <span>{t('courses.freeOnly', 'Free Only')}</span>
+            </label>
           </div>
-
-          <select
-            aria-label="Filter by difficulty"
-            value={difficultyFilter}
-            onChange={(e) => setDifficultyFilter(e.target.value)}
-            className="bg-secondary rounded-md px-2.5 py-1.5 border border-border text-xs focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
-          >
-            <option value="all">{t('courses.allDifficulties', 'All Difficulties')}</option>
-            <option value="Beginner">{t('common.beginner', 'Beginner')}</option>
-            <option value="Intermediate">{t('common.intermediate', 'Intermediate')}</option>
-            <option value="Advanced">{t('common.advanced', 'Advanced')}</option>
-          </select>
-
-          <select
-            aria-label="Filter by language"
-            value={languageFilter}
-            onChange={(e) => setLanguageFilter(e.target.value)}
-            className="bg-secondary rounded-md px-2.5 py-1.5 border border-border text-xs focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
-          >
-            <option value="all">{t('courses.allLanguages', 'All Languages')}</option>
-            <option value="English">English</option>
-            <option value="Hindi">Hindi / Hinglish</option>
-            <option value="Bilingual">Bilingual</option>
-          </select>
-
-          <label className="flex items-center gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground">
-            <input
-              type="checkbox"
-              checked={freeOnly}
-              onChange={(e) => setFreeOnly(e.target.checked)}
-              className="rounded accent-[#C2410C]"
-            />
-            <span>{t('courses.freeOnly', 'Free Only')}</span>
-          </label>
+          {!isLoading && (
+            <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+              {courses.length} course{courses.length === 1 ? '' : 's'} shown
+            </span>
+          )}
         </div>
       </div>
 

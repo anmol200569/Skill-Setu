@@ -46,9 +46,14 @@ export default {
       borderRadius: {
         sm: '6px',
         DEFAULT: '8px',
-        md: '8px',
-        lg: '10px',
-        xl: '12px'
+        md: '10px',
+        lg: '12px',
+        xl: '16px',
+        '2xl': '20px'
+      },
+      boxShadow: {
+        card: 'var(--shadow-card)',
+        elevated: 'var(--shadow-elevated)'
       }
     }
   },

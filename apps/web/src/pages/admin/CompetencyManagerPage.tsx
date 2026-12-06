@@ -5,7 +5,7 @@ import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
 import { Modal } from '../../components/ui/Modal';
-import { Plus, Trash2, Pencil, AlertCircle, RefreshCw } from 'lucide-react';
+import { Plus, Trash2, Pencil, Search, AlertCircle, RefreshCw } from 'lucide-react';
 
 interface RoleSkillDraft {
   skillId: string;
@@ -22,6 +22,7 @@ export function CompetencyManagerPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [skillSearch, setSkillSearch] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   // Role Modal (Create / Edit)
@@ -519,17 +520,44 @@ export function CompetencyManagerPage() {
           )}
 
           {activeTab === 'skills' && (
-            <div className="bg-card rounded-xl border border-border divide-y divide-border text-xs">
-              {skills.length === 0 ? (
-                <div className="p-10 text-center space-y-3">
-                  <p className="text-muted-foreground">No skills configured yet.</p>
-                  <Button size="sm" onClick={openCreateSkillModal}>
-                    <Plus className="w-3.5 h-3.5 mr-1.5" />
-                    Add Skill
-                  </Button>
+            <div className="space-y-4">
+              <div className="bg-card p-3.5 rounded-xl border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative w-full max-w-sm">
+                  <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={skillSearch}
+                    onChange={(e) => setSkillSearch(e.target.value)}
+                    placeholder="Filter skills by name, code, category, or domain..."
+                    aria-label="Filter competency skills"
+                    className="w-full bg-secondary rounded-lg pl-9 pr-3 py-1.5 text-xs border border-border focus:outline-none focus:ring-2 focus:ring-[#C2410C]"
+                  />
                 </div>
-              ) : (
-                skills.map((skill) => (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {skills.length} total skills
+                </span>
+              </div>
+
+              <div className="bg-card rounded-xl border border-border divide-y divide-border text-xs shadow-card">
+                {skills.length === 0 ? (
+                  <div className="p-10 text-center space-y-3">
+                    <p className="text-muted-foreground">No skills configured yet.</p>
+                    <Button size="sm" onClick={openCreateSkillModal}>
+                      <Plus className="w-3.5 h-3.5 mr-1.5" />
+                      Add Skill
+                    </Button>
+                  </div>
+                ) : (
+                  skills
+                    .filter((skill) =>
+                      !skillSearch.trim()
+                        ? true
+                        : skill.name.toLowerCase().includes(skillSearch.toLowerCase()) ||
+                          skill.code.toLowerCase().includes(skillSearch.toLowerCase()) ||
+                          (skill.category || '').toLowerCase().includes(skillSearch.toLowerCase()) ||
+                          (skill.domain?.name || '').toLowerCase().includes(skillSearch.toLowerCase())
+                    )
+                    .map((skill) => (
                   <div key={skill.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <div className="font-semibold text-sm text-foreground flex items-center gap-2">
@@ -572,6 +600,7 @@ export function CompetencyManagerPage() {
                   </div>
                 ))
               )}
+              </div>
             </div>
           )}
 

@@ -50,7 +50,11 @@ export function LandingPage() {
 
       <main id="main-content" className="flex-1 flex flex-col">
         {/* Hero Section */}
-        <section className="relative overflow-hidden pt-12 pb-20 md:pt-20 md:pb-28 px-4 sm:px-6 max-w-7xl mx-auto w-full">
+        <section className="relative overflow-hidden pt-12 pb-20 md:pt-20 md:pb-28 px-4 sm:px-6 max-w-7xl mx-auto w-full editorial-enter">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-72 w-[38rem] rounded-full bg-[#C2410C]/10 blur-3xl dark:bg-[#C2410C]/15"
+          />
           <div className="flex flex-col items-center text-center space-y-6 max-w-4xl mx-auto">
             <Badge variant="default" className="px-3.5 py-1 text-xs uppercase tracking-wider font-semibold">
               <Sparkles className="w-3.5 h-3.5 mr-1.5" />
@@ -81,7 +85,7 @@ export function LandingPage() {
               </Link>
             </div>
 
-            <div className="grid grid-cols-3 gap-4 sm:gap-6 pt-10 border-t border-border/80 w-full max-w-xl text-center">
+            <div className="grid grid-cols-3 gap-4 sm:gap-6 pt-10 border-t border-border/80 w-full max-w-xl text-center tabular-nums">
               <div>
                 <div className="text-xl sm:text-3xl font-serif font-bold text-foreground">27</div>
                 <div className="text-xs text-muted-foreground mt-0.5">{t('landing.statSkills', 'Verified Skills')}</div>
@@ -98,7 +102,7 @@ export function LandingPage() {
           </div>
 
           {/* Sample Product Preview */}
-          <div className="mt-14 sm:mt-20 rounded-2xl border border-border bg-card p-5 sm:p-10 shadow-xl max-w-5xl mx-auto">
+          <div className="mt-14 sm:mt-20 rounded-2xl border border-border bg-card p-5 sm:p-10 shadow-elevated max-w-5xl mx-auto">
             <div className="flex flex-col md:flex-row items-start md:items-center justify-between pb-6 border-b border-border gap-4">
               <div>
                 <Badge variant="outline" className="mb-2 text-[10px] uppercase tracking-wider">
