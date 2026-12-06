@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
+import { useAuth } from '../../context/AuthContext';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
@@ -34,6 +35,7 @@ interface Course {
 }
 
 export function CoursesPage() {
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const initialSearch = searchParams.get('search') || '';
   const initialCourseId = searchParams.get('courseId') || '';
@@ -80,6 +82,7 @@ export function CoursesPage() {
   }, [search, difficultyFilter, languageFilter, freeOnly, initialCourseId]);
 
   const fetchLearningPathCourseIds = useCallback(async () => {
+    if (!user) return;
     try {
       const path = await apiClient<{ courses?: { courseId: string }[] }>('/learning-paths');
       const ids = new Set((path?.courses || []).map((c) => c.courseId));
@@ -87,7 +90,7 @@ export function CoursesPage() {
     } catch {
       // Non-fatal if path fails to prefetch
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     Promise.resolve().then(() => fetchCourses(false));

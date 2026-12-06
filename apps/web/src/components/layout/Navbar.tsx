@@ -67,23 +67,23 @@ export function Navbar({ mode = 'learner' }: NavbarProps) {
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/75">
-      <div className="max-w-7xl mx-auto flex h-16 items-center justify-between px-4 sm:px-6 gap-2">
+      <div className="max-w-7xl mx-auto flex h-16 items-center justify-between px-3 sm:px-6 gap-2">
         {/* Left: Mobile Hamburger + Brand */}
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-expanded={mobileMenuOpen}
-            className="md:hidden p-2 rounded-md border border-border hover:bg-muted text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]"
+            className="md:hidden p-1.5 sm:p-2 rounded-md border border-border hover:bg-muted text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C] shrink-0"
           >
             {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
 
-          <Link to="/" className="flex items-center gap-2 shrink-0">
-            <img src="/logo.svg" alt="Skill Setu" className="w-8 h-8 rounded-md shrink-0" />
+          <Link to="/" className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <img src="/logo.svg" alt="Skill Setu" className="w-7 h-7 sm:w-8 sm:h-8 rounded-md shrink-0" />
             <div className="flex flex-col">
-              <span className="font-serif text-lg sm:text-xl font-bold tracking-tight text-foreground whitespace-nowrap leading-none">
+              <span className="font-serif text-base sm:text-xl font-bold tracking-tight text-foreground whitespace-nowrap leading-none">
                 Skill Setu
               </span>
               <span className="hidden sm:block text-[10px] tracking-wider uppercase font-semibold text-[#C2410C] mt-0.5 whitespace-nowrap">
