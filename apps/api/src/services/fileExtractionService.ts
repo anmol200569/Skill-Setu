@@ -14,7 +14,11 @@ export const ALLOWED_MIME_TYPES = [
 
 export const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.pptx', '.txt'];
 
-export function validateFileMetadata(filename: string, _mimeType: string, sizeBytes: number): void {
+export function validateFileMetadata(filename: string, mimeType: string, sizeBytes: number): void {
+  if (sizeBytes <= 0) {
+    throw new Error('Uploaded file is empty (0 bytes). Please upload a document containing readable study material.');
+  }
+
   if (sizeBytes > MAX_FILE_SIZE_BYTES) {
     throw new Error(
       `File size ${(sizeBytes / (1024 * 1024)).toFixed(2)} MB exceeds maximum allowed limit of 10 MB.`
@@ -33,6 +37,13 @@ export function validateFileMetadata(filename: string, _mimeType: string, sizeBy
   if (!ALLOWED_EXTENSIONS.includes(ext)) {
     throw new Error(`Unsupported file extension: ${ext || 'none'}. Allowed formats: PDF, DOCX, PPTX, TXT.`);
   }
+
+  const normalizedMime = (mimeType || '').split(';')[0].trim().toLowerCase();
+  if (normalizedMime && !ALLOWED_MIME_TYPES.includes(normalizedMime)) {
+    throw new Error(
+      `Unsupported file MIME type "${normalizedMime}". Please upload a valid PDF, DOCX, PPTX, or TXT document.`
+    );
+  }
 }
 
 export async function extractTextFromBuffer(
@@ -40,18 +51,48 @@ export async function extractTextFromBuffer(
   filename: string,
   _mimeType?: string
 ): Promise<string> {
+  if (!buffer || buffer.length === 0) {
+    throw new Error('Uploaded file buffer is empty (0 bytes).');
+  }
+
   const dotIdx = filename.lastIndexOf('.');
   const ext = dotIdx !== -1 ? filename.substring(dotIdx).toLowerCase() : '';
 
   switch (ext) {
     case '.pdf': {
-      const data = await pdfParse(buffer);
-      return data.text.trim();
+      try {
+        // Convert to a standalone Uint8Array (byteOffset === 0) for pdf.js compatibility across test/runtime realms
+        const safePdfBytes = Uint8Array.from(buffer);
+        const data = await pdfParse(safePdfBytes as unknown as Buffer);
+        const extracted = (data.text || '').trim();
+        if (!extracted) {
+          throw new Error(
+            'No readable text found in this PDF. If it is a scanned image PDF, please paste notes or export searchable text.'
+          );
+        }
+        return extracted;
+      } catch (err: any) {
+        if (err.message?.includes('No readable text')) throw err;
+        throw new Error(`Failed to read PDF file: ${err?.message || 'corrupt or encrypted document'}`, {
+          cause: err
+        });
+      }
     }
 
     case '.docx': {
-      const result = await mammoth.extractRawText({ buffer });
-      return result.value.trim();
+      try {
+        const result = await mammoth.extractRawText({ buffer });
+        const extracted = (result.value || '').trim();
+        if (!extracted) {
+          throw new Error('No readable text content was found in this DOCX document.');
+        }
+        return extracted;
+      } catch (err: any) {
+        if (err.message?.includes('No readable text')) throw err;
+        throw new Error(`Failed to read DOCX document: ${err?.message || 'corrupt or encrypted file'}`, {
+          cause: err
+        });
+      }
     }
 
     case '.pptx': {

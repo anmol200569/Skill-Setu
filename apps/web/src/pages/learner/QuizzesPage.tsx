@@ -130,8 +130,25 @@ export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean
       return;
     }
 
+    if (file.size === 0) {
+      setErrorMsg('The selected file is empty (0 bytes). Please select a valid study document.');
+      return;
+    }
+
     if (file.size > 10 * 1024 * 1024) {
       setErrorMsg('File size exceeds the maximum 10 MB limit.');
+      return;
+    }
+
+    const allowedClientMimes = new Set([
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      'text/plain',
+      'application/octet-stream'
+    ]);
+    if (file.type && !allowedClientMimes.has(file.type.toLowerCase())) {
+      setErrorMsg(`Unsupported file type (${file.type}). Please upload a valid PDF, DOCX, PPTX, or TXT document.`);
       return;
     }
 

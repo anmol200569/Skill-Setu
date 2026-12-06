@@ -7,6 +7,33 @@ import v1Router from './routes/v1';
 import { generalRateLimiter } from './middleware/rateLimiter';
 import { errorHandler } from './middleware/error';
 
+const PRODUCTION_ALLOWED_ORIGINS = ['https://turbo-amber-ue8igyf.vercel.app'];
+
+export function isOriginAllowed(
+  origin: string | undefined,
+  env: string,
+  configuredCorsOrigin: string
+): boolean {
+  if (!origin) return true;
+
+  const normalizedOrigin = origin.replace(/\/+$/, '');
+  const configuredList = configuredCorsOrigin
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  if (configuredList.includes(normalizedOrigin)) {
+    return true;
+  }
+
+  if (env === 'production') {
+    return PRODUCTION_ALLOWED_ORIGINS.includes(normalizedOrigin);
+  }
+
+  // Allow localhost origins in development and test environments only
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalizedOrigin);
+}
+
 export function createApp(): Application {
   const app = express();
 
@@ -17,22 +44,14 @@ export function createApp(): Application {
     })
   );
 
-  // CORS Configuration
-  const allowedOrigins = [
-    config.corsOrigin,
-    'http://localhost:5173',
-    'http://localhost:3000',
-    'http://127.0.0.1:5173'
-  ];
-
+  // Strict CORS Configuration (restricted in production)
   app.use(
     cors({
       origin: (origin, callback) => {
-        // Allow requests with no origin (mobile apps, curl, server-to-server)
-        if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) {
+        if (isOriginAllowed(origin, config.env, config.corsOrigin)) {
           callback(null, true);
         } else {
-          callback(null, true); // Dev flexible fallback
+          callback(null, false);
         }
       },
       credentials: true,
