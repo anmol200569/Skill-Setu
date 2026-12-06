@@ -3,20 +3,31 @@
 **Repository:** `anmol200569/Skill-Setu`  
 **Branch:** `fix/make-it-work`  
 **Initial Audit Date:** 2026-12-06  
-**Post-Fix Verification:** Completed for all static checks (`lint`, `typecheck`, `test`: 53 API + 15 Web, `build`), Playwright route/button audit (`npm run verify:links` across `guest`, `learner`, `admin`, `trainer` with `0` errors), and Task 1-4 parity, polish, and safety hardening.
+**Post-Fix Verification:** Completed for all static checks (`lint`, `typecheck`, `test`: 71 API + 17 Web = 88 tests, `build`), Playwright route/button audit (`npm run verify:links` across `guest`, `learner`, `admin`, `trainer` with `0` errors), Task 1 AI Mentor truncation fix + SSE streaming + LLMProvider fallback, Task 2 Modules 1–6 completion, and Task 3 UI redesign.
 
-## Task 1–4 Verification Summary (`fix/make-it-work`)
+## Module-by-Module Verification Status (`fix/make-it-work`)
+
+| Module | Requirement | Status | Evidence File / Route |
+| --- | --- | --- | --- |
+| **1. User Management & Profile** | Email & Google signup/login, RBAC (`learner`/`trainer`/`admin`), onboarding wizard, profile stores designation, education, experience, existing skills, `previousTraining`, target role, language | **Working (Verified w/ Fixtures)** | `authController.ts`, `auth.ts`, `rbac.ts`, `profileController.ts`, `OnboardingPage.tsx`, `ProfilePage.tsx`, `modulesCompleteness.test.ts` |
+| **2. Competency Framework** | Domains, skills, roles, level 1–5 per skill; covers technical, data/analytics, digital safety (`cybersecurity`), communication/leadership; Admin Create + Edit + Delete across ALL framework data in API & UI | **Working (Verified w/ Fixtures)** | `seedData.ts`, `competencyController.ts`, `competency.ts`, `CompetencyManagerPage.tsx`, `modulesCompleteness.test.ts` |
+| **3. Skill Assessment & Gap Analysis** | Adaptive diagnostic (LLM generation w/ seeded bank fallback; `POST /assessment/adaptive/next` stepping difficulty up/down), `0.4*self + 0.6*verified` scoring, ranked gaps, radar chart, summary | **Working (Verified w/ Fixtures)** | `adaptiveAssessmentEngine.ts`, `assessmentController.ts`, `gapAnalysisEngine.ts`, `AssessmentsPage.tsx`, `SkillGapsPage.tsx`, `modulesCompleteness.test.ts` |
+| **4. Course Catalogue & Recommendation Engine** | Multi-provider courses, score combining gap size, canonical match, cached Gemini embeddings (`gemini-embedding-001` JSONB + lexical fallback), level fit, language/cost/weekly hours; Beginner -> Advanced sorted Learning Path | **Working (Verified w/ Fixtures)** | `embeddingService.ts`, `recommendationEngine.ts`, `courseController.ts`, `LearningPathPage.tsx`, `recommendation.test.ts`, `modulesCompleteness.test.ts` |
+| **5. AI Quiz & MCQ Generator** | `.pdf`/`.docx`/`.pptx`/`.txt` (legacy `.ppt` rejected, 4 MB Vercel cap), 3-chunk context, strict JSON + schema retry, Trainer Edit Quiz & Questions modal, publishing, timed evaluation & weak-topic feedback | **Working (Verified w/ Fixtures)** | `fileExtractionService.ts`, `quizGenerator.ts`, `quizController.ts`, `QuizzesPage.tsx`, `QuizManagerPage.tsx`, `aiQuizModule.test.ts`, `safetyAndCostProtection.test.ts`, `modulesCompleteness.test.ts` |
+| **6. AI Assistant & Analytics Dashboards** | Context-aware AI Mentor (role, gaps & roadmap) with `MAX_TOKENS` retry, SSE streaming & Groq/OpenRouter fallback; Learner dashboard; Admin dashboard (readiness, gaps, domain distribution, course completion, quiz performance, emerging skill needs) | **Working (Verified w/ Fixtures)** | `llmProvider.ts`, `aiService.ts`, `assistantController.ts`, `analyticsController.ts`, `AIChatDrawer.tsx`, `DashboardPage.tsx`, `AdminDashboardPage.tsx`, `aiMentor.test.ts`, `modulesCompleteness.test.ts` |
+
+## Task Verification Summary (`fix/make-it-work`)
 
 | Check / Area | Verified Result | Notes |
 | --- | --- | --- |
-| Task 1 Parity Features | Passed | Added `/skill-gaps` (`SkillGapsPage`), `CompareRoleModal` (`targetRoleId`), `NavbarSearch` + `/search`, `/roadmap` alias, and `?roleId=` filter on `GET /api/v1/courses/recommendations`. |
-| Task 2 Playwright Link/Button Audit | `0` errors (`npm run verify:links`) | Crawled `guest` (12 routes, 45 links, 3 actions), `learner` (21 routes, 188 links, 33 actions), `admin` (25 routes, 262 links, 36 actions), `trainer` (24 routes, 245 links, 32 actions); fixed missing `key` in `CompetencyManagerPage.tsx`. |
-| Task 3 Everyday-User Polish | Passed | Added global `ErrorBoundary`, lazy-loaded `CompetencyRadarChart`, dynamic page meta (`usePageMeta`), single-CTA Dashboard banner, complete EN/HI translations (>50 keys + parity test), skip links/landmarks, dark-mode contrast fixes, and empty-state CTAs. |
-| Task 4 Cost & Safety Hardening | Passed | Per-user AI rate limits + daily caps (`10/min` & `40/day` Mentor, `5/min` & `15/day` Quiz) with isolated limiter namespaces, client + server `.pdf`/`.docx`/`.pptx` validation (`0`-byte + MIME/ext/magic/size), strict production CORS allowlist, and zero server secrets in `apps/web/dist/assets/*.js`. |
-| Quality Suite (`lint`, `typecheck`, `test`, `build`) | Passed | `npm run test` passed 53 API + 15 Web (68 total); production Vite build clean. Live production DB not touched. |
+| AI Mentor Fix (`f912869`) | Passed (`6` API + `2` Web tests) | Diagnosed `MAX_TOKENS` exhaustion from `thoughtsTokenCount` against `maxOutputTokens: 512`; raised budget to `2048` with `MINIMAL`/`LOW` thinking guard, added `MAX_TOKENS` retry, Groq/OpenRouter fallback, SSE streaming, and XSS-safe Markdown code rendering. |
+| Modules 1–6 Completion (`ffa6aa1`) | Passed (`71` API tests total) | Added `previousTraining` (`profile_extras`), full Domain/Skill/Role/Requirement UI CRUD, adaptive diagnostic engine, `gemini-embedding-001` cache + fallback + Beginner-to-Advanced path ordering, Trainer Quiz & Question editor, and Admin workforce completion/quiz/emerging-skills analytics. |
+| UI Redesign (`3b4a328`) | Passed (`verify:links` 0 errors) | Unified tokens/motion (`prefers-reduced-motion`) and redesigned Landing, Dashboard, Assessments, Courses, Roadmap timeline, Quiz player, AI Mentor drawer, and Admin Studio search tables. |
+| Playwright Link/Button Audit | `0` errors (`npm run verify:links`) | `[GUEST]` routes=12 links=45 actions=3; `[LEARNER]` routes=21 links=187 actions=13; `[ADMIN]` routes=24 links=252 actions=16; `[TRAINER]` routes=23 links=235 actions=12. |
+| Quality Suite (`lint`, `typecheck`, `test`, `build`) | Passed (`88` tests total) | `71` API tests + `17` Web tests passed; zero lint/TS errors; clean Vite build. |
 
-> **Live DB / Auth Verification Note:**  
-> Local `.env` does not contain `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_SUPABASE_*`, or `GEMINI_API_KEY`. Authenticated learner/admin flows and DB persistence were verified with Vitest mocks and schema/controller inspection, and remain **Pending Live DEV Env** until DEV Supabase + Gemini credentials are supplied in `.env`.
+> **Live DB / Gemini Verification Note:**  
+> Local `.env` contains `NODE_ENV`, `PORT`, `API_PREFIX`, `CORS_ORIGIN`, and `GEMINI_MODEL`, and omits `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_SUPABASE_*`, `GEMINI_API_KEY`, and optional `GROQ_API_KEY` / `OPENROUTER_API_KEY`. Live Supabase queries, Postgres SQL tables (`docs/sql/rate_limit_counters.sql`, `docs/sql/module_enhancements.sql`), and live Gemini/Groq API inference could not be executed locally against production and require those variables in Vercel / `.env`.
 
 ---
 

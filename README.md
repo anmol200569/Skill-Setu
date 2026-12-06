@@ -96,8 +96,11 @@ Copy `.env.example` to `.env` at the repo root (do **not** commit real credentia
 | `SUPABASE_SERVICE_ROLE_KEY` | API | Optional | Privileged Supabase key (server-side admin ops only) |
 | `SUPABASE_JWT_SECRET` | API | Optional | Supabase JWT secret (reference) |
 | `GEMINI_API_KEY` | API | Yes | Google AI Studio Gemini API key |
-| `GEMINI_MODEL` | API | Yes | Active Gemini model (e.g. `gemini-3.8-flash`) |
-| `GEMINI_TIMEOUT_MS` | API | Optional | Gemini inference timeout in ms (default `10000`) |
+| `GEMINI_MODEL` | API | Yes | Active free-tier Gemini model (default `gemini-3.8-flash`) |
+| `GEMINI_EMBEDDING_MODEL` | API | Optional | Gemini embedding model (default `gemini-embedding-001`) |
+| `GEMINI_TIMEOUT_MS` | API | Optional | Gemini inference timeout in ms (default `15000`) |
+| `GROQ_API_KEY` / `GROQ_MODEL` | API | Optional | Optional OpenAI-compatible fallback (`llama-3.3-70b-versatile`) |
+| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | API | Optional | Optional OpenAI-compatible fallback (`meta-llama/llama-3.3-70b-instruct:free`) |
 | `INITIAL_ADMIN_EMAIL` | API | Optional | Email automatically promoted to `admin` on login/seed |
 | `VITE_API_URL` | Web | Yes | API base URL (e.g. `http://localhost:5000/api/v1` or `/api/v1`) |
 | `VITE_SUPABASE_URL` | Web | Yes | Supabase project URL for client auth |
@@ -119,8 +122,8 @@ Copy `.env.example` to `.env` at the repo root (do **not** commit real credentia
    ```
    Populate your **DEV** Supabase, PostgreSQL, and Gemini keys.
 
-3. **Generate Prisma client, create rate-limit table & seed the database:**
-   *(Before deploying, you **must** run the SQL in [docs/sql/rate_limit_counters.sql](docs/sql/rate_limit_counters.sql) in the Supabase SQL Editor / PostgreSQL to create the persistent `rate_limit_counters` table. If deploying to Supabase without `prisma migrate`, also run `apps/api/prisma/migrations/20261011000000_init/migration.sql`.)*
+3. **Generate Prisma client, create SQL helper tables & seed the database:**
+   *(Before deploying, you **must** run [docs/sql/rate_limit_counters.sql](docs/sql/rate_limit_counters.sql) and [docs/sql/module_enhancements.sql](docs/sql/module_enhancements.sql) in the Supabase SQL Editor / PostgreSQL to create `rate_limit_counters`, `embedding_cache`, and `profile_extras`. If deploying to Supabase without `prisma migrate`, also run `apps/api/prisma/migrations/20261011000000_init/migration.sql`.)*
    ```bash
    npm run prisma:generate
    npm run prisma:seed
@@ -135,7 +138,7 @@ Copy `.env.example` to `.env` at the repo root (do **not** commit real credentia
    ```bash
    npm run lint          # ESLint across shared, api, and web
    npm run typecheck     # TypeScript check across all workspaces
-   npm run test          # Vitest suite (57 API tests + 15 Web tests)
+   npm run test          # Vitest suite (71 API tests + 17 Web tests)
    npm run build         # Full production build across all workspaces
    npm run verify:links  # Automated Playwright link, route & button audit across all roles
    ```
@@ -147,7 +150,8 @@ Copy `.env.example` to `.env` at the repo root (do **not** commit real credentia
 
 7. **Security, Parity & UX Highlights:**
    - **Routes & Parity:** Includes `/skill-gaps`, `/roadmap` (alias to `/learning-path`), `/search`, `CompareRoleModal`, and `?roleId=` filtering on `/api/v1/courses/recommendations`.
-   - **Polish & Accessibility:** Global `ErrorBoundary`, lazy-loaded Recharts radar chart, dynamic page titles/meta descriptions, bilingual EN/HI UI (`hi.json`/`en.json` parity-tested), keyboard-accessible dropzones, and empty-state CTAs.
+   - **AI Mentor & Adaptive Learning:** Streaming SSE AI Mentor (`gemini-3.8-flash` + Groq/OpenRouter fallback, automatic `MAX_TOKENS` retry), adaptive diagnostic engine (LLM question generation + seeded bank fallback + dynamic difficulty stepping), and `gemini-embedding-001` course similarity scoring (`embedding_cache` JSONB + lexical fallback) powering Beginner-to-Advanced learning paths.
+   - **Polish & Accessibility:** Global `ErrorBoundary`, lazy-loaded Recharts radar chart, dynamic page titles/meta descriptions, bilingual EN/HI UI (`hi.json`/`en.json` parity-tested), `prefers-reduced-motion` support, keyboard-accessible dropzones, and empty-state CTAs.
    - **Cost Protection & Safety:** Persistent Postgres-backed (`rate_limit_counters` via [docs/sql/rate_limit_counters.sql](docs/sql/rate_limit_counters.sql) — **must be run before deploying**, with automatic fail-open in-memory fallback) per-user minute rate limits and daily caps on AI Mentor (`10/min`, `40/day`) and AI Quiz (`5/min`, `15/day`), strict `4 MB` `.pdf`/`.docx`/`.pptx`/`.txt` client+server upload validation, strict production CORS (`CORS_ORIGIN` + `https://turbo-amber-ue8igyf.vercel.app`), and project-scoped `*.vercel.app` CORS in Vercel Preview deployments.
 
 ---
