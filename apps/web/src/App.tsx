@@ -76,6 +76,7 @@ export function App() {
         <Route path="/courses" element={<CoursesPage />} />
         <Route path="/learning-path" element={<LearningPathPage />} />
         <Route path="/quizzes" element={<QuizzesPage />} />
+        <Route path="/quizzes/generator" element={<QuizzesPage openGenerator />} />
         <Route path="/profile" element={<ProfilePage />} />
       </Route>
 

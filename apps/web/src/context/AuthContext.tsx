@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { apiClient } from '../lib/api';
@@ -9,6 +9,7 @@ interface AuthContextType {
   session: Session | null;
   role: UserRole;
   profile: UserProfile | null;
+  profileLoaded: boolean;
   isLoading: boolean;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (email: string, password: string, fullName: string, role?: 'learner' | 'trainer') => Promise<{ needsEmailVerification: boolean }>;
@@ -16,7 +17,7 @@ interface AuthContextType {
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
-  refreshProfile: () => Promise<void>;
+  refreshProfile: () => Promise<UserProfile | null>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -26,21 +27,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState<UserRole>('learner');
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profileLoaded, setProfileLoaded] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  const fetchBackendUserAndProfile = async () => {
+  const fetchBackendUserAndProfile = useCallback(async (): Promise<UserProfile | null> => {
     try {
       const data = await apiClient<{ user: { role: UserRole }; profile: UserProfile | null }>('/auth/me');
       if (data?.user) {
         setRole(data.user.role || 'learner');
       }
-      if (data?.profile) {
-        setProfile(data.profile);
-      }
+      const nextProfile = data?.profile ?? null;
+      setProfile(nextProfile);
+      setProfileLoaded(true);
+      return nextProfile;
     } catch (err: any) {
       console.warn('Could not fetch backend profile sync:', err.message);
+      setProfileLoaded(false);
+      return null;
     }
-  };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -78,6 +83,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await fetchBackendUserAndProfile();
       } else {
         setProfile(null);
+        setProfileLoaded(false);
         setRole('learner');
       }
       setIsLoading(false);
@@ -87,7 +93,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       mounted = false;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [fetchBackendUserAndProfile]);
 
   const signInWithEmail = async (email: string, password: string) => {
     if (!isSupabaseConfigured) {
@@ -142,6 +148,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const needsEmailVerification = !data.session;
+    if (data.session) {
+      await fetchBackendUserAndProfile();
+    }
     return { needsEmailVerification };
   };
 
@@ -167,6 +176,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setSession(null);
     setProfile(null);
+    setProfileLoaded(false);
     setRole('learner');
   };
 
@@ -188,9 +198,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (error) throw error;
   };
 
-  const refreshProfile = async () => {
-    await fetchBackendUserAndProfile();
-  };
+  const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
+    return fetchBackendUserAndProfile();
+  }, [fetchBackendUserAndProfile]);
 
   return (
     <AuthContext.Provider
@@ -199,6 +209,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         session,
         role,
         profile,
+        profileLoaded,
         isLoading,
         signInWithEmail,
         signUpWithEmail,

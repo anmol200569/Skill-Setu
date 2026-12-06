@@ -41,7 +41,19 @@ export async function listCourses(req: Request, res: Response): Promise<void> {
     whereClause.OR = [
       { title: { contains: s, mode: 'insensitive' } },
       { description: { contains: s, mode: 'insensitive' } },
-      { provider: { contains: s, mode: 'insensitive' } }
+      { provider: { contains: s, mode: 'insensitive' } },
+      {
+        courseSkills: {
+          some: {
+            skill: {
+              OR: [
+                { name: { contains: s, mode: 'insensitive' } },
+                { code: { contains: s, mode: 'insensitive' } }
+              ]
+            }
+          }
+        }
+      }
     ];
   }
 
@@ -121,6 +133,23 @@ export async function getRecommendedCourses(req: Request, res: Response): Promis
 
 // ---------------- Admin Course Management ----------------
 
+async function syncCourseSkills(courseId: string, skillsCovered: string[]): Promise<void> {
+  if (!skillsCovered || skillsCovered.length === 0) return;
+  const matchedSkills = await prisma.skill.findMany({
+    where: {
+      OR: [{ code: { in: skillsCovered } }, { id: { in: skillsCovered } }]
+    }
+  });
+  await prisma.courseSkill.deleteMany({ where: { courseId } });
+  for (const sk of matchedSkills) {
+    await prisma.courseSkill.upsert({
+      where: { courseId_skillId: { courseId, skillId: sk.id } },
+      update: {},
+      create: { courseId, skillId: sk.id }
+    });
+  }
+}
+
 export async function createCourse(req: Request, res: Response): Promise<void> {
   const validated = coursePayloadSchema.parse(req.body);
   const baseId = validated.title
@@ -147,6 +176,8 @@ export async function createCourse(req: Request, res: Response): Promise<void> {
     }
   });
 
+  await syncCourseSkills(course.id, validated.skillsCovered);
+
   res.status(201).json(course);
 }
 
@@ -158,6 +189,10 @@ export async function updateCourse(req: Request, res: Response): Promise<void> {
     where: { id },
     data: validated
   });
+
+  if (validated.skillsCovered) {
+    await syncCourseSkills(course.id, validated.skillsCovered);
+  }
 
   res.json(course);
 }

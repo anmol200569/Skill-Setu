@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { onboardingSchema, profileUpdateSchema } from '@skill-setu/shared';
+import { clearSummaryCache } from '../services/gapAnalysisEngine';
 
 export async function getProfile(req: Request, res: Response): Promise<void> {
   const userId = req.user!.id;
@@ -74,9 +75,23 @@ export async function submitOnboarding(req: Request, res: Response): Promise<voi
     }
   });
 
-  // Save initial self-assessed skills
+  // Save initial self-assessed skills while preserving any verified diagnostic scores
   if (validated.initialSkills && validated.initialSkills.length > 0) {
     for (const item of validated.initialSkills) {
+      const existing = await prisma.userSkill.findUnique({
+        where: {
+          userId_skillId: {
+            userId,
+            skillId: item.skillId
+          }
+        }
+      });
+
+      const effectiveScore =
+        existing?.verifiedScore != null
+          ? Number((0.4 * item.selfAssessedLevel + 0.6 * existing.verifiedScore).toFixed(2))
+          : item.selfAssessedLevel;
+
       await prisma.userSkill.upsert({
         where: {
           userId_skillId: {
@@ -86,17 +101,19 @@ export async function submitOnboarding(req: Request, res: Response): Promise<voi
         },
         update: {
           selfAssessedLevel: item.selfAssessedLevel,
-          effectiveScore: item.selfAssessedLevel
+          effectiveScore
         },
         create: {
           userId,
           skillId: item.skillId,
           selfAssessedLevel: item.selfAssessedLevel,
-          effectiveScore: item.selfAssessedLevel
+          effectiveScore
         }
       });
     }
   }
+
+  clearSummaryCache();
 
   res.status(200).json({
     message: 'Onboarding completed successfully',
@@ -108,9 +125,9 @@ export async function updateProfile(req: Request, res: Response): Promise<void> 
   const userId = req.user!.id;
   const validated = profileUpdateSchema.parse(req.body);
 
-  const profile = await prisma.profile.update({
+  const profile = await prisma.profile.upsert({
     where: { userId },
-    data: {
+    update: {
       ...(validated.fullName ? { fullName: validated.fullName } : {}),
       ...(validated.education ? { education: validated.education } : {}),
       ...(validated.experienceYears !== undefined ? { experienceYears: validated.experienceYears } : {}),
@@ -121,8 +138,24 @@ export async function updateProfile(req: Request, res: Response): Promise<void> 
       ...(validated.preferredLanguage ? { preferredLanguage: validated.preferredLanguage } : {}),
       ...(validated.weeklyStudyHours !== undefined ? { weeklyStudyHours: validated.weeklyStudyHours } : {}),
       ...(validated.learningPreferences ? { learningPreferences: validated.learningPreferences } : {})
+    },
+    create: {
+      userId,
+      fullName: validated.fullName || req.user?.email.split('@')[0] || 'Learner',
+      education: validated.education || 'Not specified',
+      experienceYears: validated.experienceYears ?? 0,
+      currentStatus: (validated.currentStatus as any) || 'student',
+      currentRole: validated.currentRole,
+      targetRoleId: validated.targetRoleId,
+      careerGoals: validated.careerGoals,
+      preferredLanguage: validated.preferredLanguage || 'en',
+      weeklyStudyHours: validated.weeklyStudyHours ?? 10,
+      learningPreferences: validated.learningPreferences || [],
+      isOnboarded: false
     }
   });
+
+  clearSummaryCache();
 
   res.json({
     message: 'Profile updated successfully',

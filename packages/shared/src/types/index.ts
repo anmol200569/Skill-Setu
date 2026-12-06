@@ -44,6 +44,7 @@ export interface Skill {
   description: string;
   category: string;
   domain?: Domain;
+  questionCount?: number;
 }
 
 export interface CareerRole {
@@ -115,6 +116,7 @@ export interface AssessmentAttempt {
 
 export interface SkillGapItem {
   skillId: string;
+  skillCode?: string;
   skillName: string;
   domainName: string;
   requiredLevel: number; // 1 to 5

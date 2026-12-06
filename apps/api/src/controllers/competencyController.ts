@@ -16,12 +16,26 @@ export async function getDomains(_req: Request, res: Response): Promise<void> {
 export async function getSkills(_req: Request, res: Response): Promise<void> {
   const skills = await prisma.skill.findMany({
     include: {
-      domain: true
+      domain: true,
+      _count: {
+        select: { assessmentQuestions: true }
+      }
     },
     orderBy: { name: 'asc' }
   });
 
-  res.json(skills);
+  res.json(
+    skills.map((s) => ({
+      id: s.id,
+      domainId: s.domainId,
+      code: s.code,
+      name: s.name,
+      description: s.description,
+      category: s.category,
+      domain: s.domain,
+      questionCount: s._count.assessmentQuestions
+    }))
+  );
 }
 
 export async function getRoles(_req: Request, res: Response): Promise<void> {

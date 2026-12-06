@@ -83,7 +83,7 @@ JSON Output Format Specification:
         prompt,
         systemInstruction,
         attempts === 1 ? 0.2 : 0.4,
-        { responseMimeType: 'application/json' }
+        { responseMimeType: 'application/json', maxOutputTokens: 4096 }
       );
 
       const parsed = extractJsonFromText<any>(responseText);

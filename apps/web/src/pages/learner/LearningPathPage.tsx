@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
@@ -8,11 +9,10 @@ import {
   Route,
   Clock,
   CheckCircle2,
-  PlayCircle,
   ExternalLink,
-  Sparkles,
   RefreshCw,
-  Award
+  AlertCircle,
+  BookOpen
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -36,39 +36,44 @@ interface PathItem {
 export function LearningPathPage() {
   const [learningPath, setLearningPath] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [isRegenerating, setIsRegenerating] = useState(false);
 
-  useEffect(() => {
-    loadLearningPath();
-  }, []);
-
-  const loadLearningPath = async () => {
+  const loadLearningPath = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const path = await apiClient('/learning-paths');
       setLearningPath(path);
     } catch (err: any) {
-      console.warn('Could not load learning path:', err);
+      setLoadError(err.message || 'Unable to load your personalized learning path.');
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    loadLearningPath();
+  }, [loadLearningPath]);
 
   const handleRegenerate = async () => {
     setIsRegenerating(true);
+    setActionError(null);
     try {
       const refreshed = await apiClient('/learning-paths/regenerate', { method: 'POST' });
       setLearningPath(refreshed);
     } catch (err: any) {
-      console.warn('Could not regenerate learning path:', err);
+      setActionError(err.message || 'Could not recalibrate learning path.');
     } finally {
       setIsRegenerating(false);
     }
   };
 
   const updateStatus = async (courseId: string, nextStatus: 'not_started' | 'in_progress' | 'completed') => {
+    setActionError(null);
     try {
-      await apiClient('/learning-paths/progress', {
+      const res = await apiClient<{ learningPath?: any }>('/learning-paths/progress', {
         method: 'POST',
         body: JSON.stringify({
           courseId,
@@ -81,9 +86,13 @@ export function LearningPathPage() {
         confetti({ particleCount: 70, spread: 60 });
       }
 
-      await loadLearningPath();
+      if (res?.learningPath) {
+        setLearningPath(res.learningPath);
+      } else {
+        await loadLearningPath();
+      }
     } catch (err: any) {
-      console.warn('Could not update status:', err);
+      setActionError(err.message || 'Could not update course progress.');
     }
   };
 
@@ -97,6 +106,22 @@ export function LearningPathPage() {
           ))}
         </div>
       </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <Card>
+        <CardContent className="py-14 text-center space-y-3">
+          <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
+          <h2 className="font-serif text-xl font-bold text-foreground">Unable to Load Learning Path</h2>
+          <p className="text-xs text-muted-foreground max-w-md mx-auto">{loadError}</p>
+          <Button size="sm" variant="outline" onClick={loadLearningPath}>
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
     );
   }
 
@@ -121,12 +146,12 @@ export function LearningPathPage() {
             Roadmap to {learningPath?.targetRoleTitle || 'Target Career'}
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-xl">
-            Sequential course recommendations prioritized by your diagnostic skill gap scores.
+            Sequential course recommendations prioritized by your diagnostic skill gap scores and enrolled courses.
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-end sm:items-center gap-4 w-full md:w-auto">
-          <div className="text-right w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full md:w-auto">
+          <div className="sm:text-right w-full sm:w-auto">
             <div className="text-xs text-muted-foreground">Path Completion</div>
             <div className="text-2xl font-serif font-bold text-[#C2410C]">
               {overallPercent}% ({completedCount}/{courses.length})
@@ -149,102 +174,134 @@ export function LearningPathPage() {
         </div>
       </div>
 
-      {/* Sequential Roadmap Steps */}
-      <div className="relative pl-6 sm:pl-8 space-y-6 before:absolute before:left-3 before:top-4 before:bottom-4 before:w-0.5 before:bg-border">
-        {courses.map((item, idx) => {
-          const isDone = item.status === 'completed';
-          const isInProgress = item.status === 'in_progress';
+      {actionError && (
+        <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
 
-          return (
-            <div key={item.courseId} className="relative group">
-              {/* Step indicator node */}
-              <div
-                className={`absolute -left-[30px] sm:-left-[38px] top-4 w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs font-bold transition-all ${
-                  isDone
-                    ? 'bg-green-600 border-green-600 text-white'
-                    : isInProgress
-                    ? 'bg-[#C2410C] border-[#C2410C] text-white animate-pulse'
-                    : 'bg-card border-border text-muted-foreground'
-                }`}
-              >
-                {isDone ? <CheckCircle2 className="w-4 h-4" /> : item.step}
-              </div>
-
-              {/* Course Card */}
-              <Card className="hover:border-[#C2410C]/50 transition-colors">
-                <CardHeader className="pb-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C]">
-                        Step {item.step}
-                      </span>
-                      <Badge variant="outline">{item.course.provider}</Badge>
-                      <Badge variant={isDone ? 'success' : isInProgress ? 'high' : 'neutral'}>
-                        {isDone ? 'Completed' : isInProgress ? 'In Progress' : 'Not Started'}
-                      </Badge>
-                    </div>
-
-                    <div className="text-xs text-muted-foreground flex items-center gap-2">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>{item.course.estimatedHours} hours</span>
-                    </div>
-                  </div>
-
-                  <CardTitle className="text-base font-serif mt-1">
-                    {item.course.title}
-                  </CardTitle>
-
-                  <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                    <strong className="text-foreground">Why Recommended:</strong> {item.reason}
-                  </p>
-                </CardHeader>
-
-                <CardContent className="pt-0 border-t border-border mt-3 pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                  {/* Status Toggle Buttons */}
-                  <div className="flex items-center gap-2">
-                    <span className="text-muted-foreground">Status:</span>
-                    <button
-                      onClick={() => updateStatus(item.courseId, 'not_started')}
-                      className={`px-2.5 py-1 rounded border text-[11px] font-medium ${
-                        item.status === 'not_started' ? 'bg-secondary font-bold' : 'hover:bg-muted'
-                      }`}
-                    >
-                      Not Started
-                    </button>
-                    <button
-                      onClick={() => updateStatus(item.courseId, 'in_progress')}
-                      className={`px-2.5 py-1 rounded border text-[11px] font-medium ${
-                        item.status === 'in_progress' ? 'bg-orange-500/10 text-orange-600 font-bold border-orange-500/20' : 'hover:bg-muted'
-                      }`}
-                    >
-                      In Progress
-                    </button>
-                    <button
-                      onClick={() => updateStatus(item.courseId, 'completed')}
-                      className={`px-2.5 py-1 rounded border text-[11px] font-medium ${
-                        item.status === 'completed' ? 'bg-green-500/10 text-green-600 font-bold border-green-500/20' : 'hover:bg-muted'
-                      }`}
-                    >
-                      Completed
-                    </button>
-                  </div>
-
-                  {/* Provider Action */}
-                  <a
-                    href={item.course.destinationUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 font-semibold text-[#C2410C] hover:underline self-end sm:self-auto"
-                  >
-                    <span>Launch Course on {item.course.provider}</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                </CardContent>
-              </Card>
+      {courses.length === 0 ? (
+        <Card>
+          <CardContent className="py-14 text-center space-y-3">
+            <Route className="w-10 h-10 text-[#C2410C] mx-auto" />
+            <h3 className="font-serif text-lg font-bold text-foreground">Your Learning Path is Empty</h3>
+            <p className="text-xs text-muted-foreground max-w-md mx-auto">
+              Add tracks from the Course Catalogue or click Recalibrate to generate personalized course steps for your target role.
+            </p>
+            <div className="flex justify-center gap-3 pt-2">
+              <Link to="/courses">
+                <Button size="sm" variant="outline">
+                  <BookOpen className="w-3.5 h-3.5 mr-1.5" />
+                  Browse Courses
+                </Button>
+              </Link>
+              <Button size="sm" onClick={handleRegenerate} isLoading={isRegenerating}>
+                Generate Path
+              </Button>
             </div>
-          );
-        })}
-      </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="relative pl-6 sm:pl-8 space-y-6 before:absolute before:left-3 before:top-4 before:bottom-4 before:w-0.5 before:bg-border">
+          {courses.map((item) => {
+            const isDone = item.status === 'completed';
+            const isInProgress = item.status === 'in_progress';
+
+            return (
+              <div key={item.courseId} className="relative group">
+                <div
+                  className={`absolute -left-[30px] sm:-left-[38px] top-4 w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs font-bold transition-all ${
+                    isDone
+                      ? 'bg-green-600 border-green-600 text-white'
+                      : isInProgress
+                        ? 'bg-[#C2410C] border-[#C2410C] text-white'
+                        : 'bg-card border-border text-muted-foreground'
+                  }`}
+                >
+                  {isDone ? <CheckCircle2 className="w-4 h-4" /> : item.step}
+                </div>
+
+                <Card className="hover:border-[#C2410C]/50 transition-colors">
+                  <CardHeader className="pb-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-[#C2410C]">
+                          Step {item.step}
+                        </span>
+                        <Badge variant="outline">{item.course.provider}</Badge>
+                        <Badge variant={isDone ? 'success' : isInProgress ? 'high' : 'neutral'}>
+                          {isDone ? 'Completed' : isInProgress ? 'In Progress' : 'Not Started'}
+                        </Badge>
+                      </div>
+
+                      <div className="text-xs text-muted-foreground flex items-center gap-2">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>{item.course.estimatedHours} hours</span>
+                      </div>
+                    </div>
+
+                    <CardTitle className="text-base font-serif mt-1">
+                      {item.course.title}
+                    </CardTitle>
+
+                    <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                      <strong className="text-foreground">Why Recommended:</strong> {item.reason}
+                    </p>
+                  </CardHeader>
+
+                  <CardContent className="border-t border-border mt-3 pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-muted-foreground">Status:</span>
+                      <button
+                        type="button"
+                        onClick={() => updateStatus(item.courseId, 'not_started')}
+                        className={`px-2.5 py-1 rounded border text-[11px] font-medium ${
+                          item.status === 'not_started' ? 'bg-secondary font-bold' : 'hover:bg-muted'
+                        }`}
+                      >
+                        Not Started
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateStatus(item.courseId, 'in_progress')}
+                        className={`px-2.5 py-1 rounded border text-[11px] font-medium ${
+                          item.status === 'in_progress'
+                            ? 'bg-orange-500/10 text-orange-600 font-bold border-orange-500/20'
+                            : 'hover:bg-muted'
+                        }`}
+                      >
+                        In Progress
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateStatus(item.courseId, 'completed')}
+                        className={`px-2.5 py-1 rounded border text-[11px] font-medium ${
+                          item.status === 'completed'
+                            ? 'bg-green-500/10 text-green-600 font-bold border-green-500/20'
+                            : 'hover:bg-muted'
+                        }`}
+                      >
+                        Completed
+                      </button>
+                    </div>
+
+                    <a
+                      href={item.course.destinationUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 font-semibold text-[#C2410C] hover:underline self-end sm:self-auto"
+                    >
+                      <span>Launch Course on {item.course.provider}</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </CardContent>
+                </Card>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

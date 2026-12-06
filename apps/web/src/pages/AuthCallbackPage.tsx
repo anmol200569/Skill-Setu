@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { supabase, formatAuthError } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 
 export function AuthCallbackPage() {
@@ -11,13 +11,16 @@ export function AuthCallbackPage() {
   const { refreshProfile } = useAuth();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusText, setStatusText] = useState('Verifying your session...');
+  const hasProcessedRef = useRef(false);
 
   useEffect(() => {
+    if (hasProcessedRef.current) return;
+    hasProcessedRef.current = true;
+
     let isCancelled = false;
 
     async function handleAuthCallback() {
       try {
-        // 1. Check for error parameters in URL query or hash
         const searchParams = new URLSearchParams(location.search);
         const hash = location.hash.startsWith('#') ? location.hash.substring(1) : location.hash;
         const hashParams = new URLSearchParams(hash);
@@ -32,7 +35,6 @@ export function AuthCallbackPage() {
           return;
         }
 
-        // 2. Check for PKCE authorization code in query string
         const code = searchParams.get('code');
         if (code) {
           setStatusText('Exchanging authorization code with provider...');
@@ -42,7 +44,6 @@ export function AuthCallbackPage() {
           }
         }
 
-        // 3. Confirm active session from Supabase
         setStatusText('Finalizing authentication...');
         const { data: { session }, error: sessionError } = await supabase.auth.getSession();
 
@@ -51,8 +52,7 @@ export function AuthCallbackPage() {
         }
 
         if (!session) {
-          // If session is not immediately available, wait briefly for onAuthStateChange
-          await new Promise((resolve) => setTimeout(resolve, 1000));
+          await new Promise((resolve) => setTimeout(resolve, 800));
           const { data: { session: retrySession } } = await supabase.auth.getSession();
           if (!retrySession) {
             throw new Error('No active session could be retrieved. Please try signing in again.');
@@ -61,12 +61,12 @@ export function AuthCallbackPage() {
 
         if (isCancelled) return;
 
-        // 4. Sync profile with backend and navigate
         setStatusText('Loading profile...');
-        await refreshProfile();
+        const syncedProfile = await refreshProfile();
 
         if (!isCancelled) {
-          navigate('/dashboard', { replace: true });
+          const destination = syncedProfile?.isOnboarded ? '/dashboard' : '/onboarding';
+          navigate(destination, { replace: true });
         }
       } catch (err: any) {
         if (!isCancelled) {
@@ -81,7 +81,7 @@ export function AuthCallbackPage() {
     return () => {
       isCancelled = true;
     };
-  }, [location, navigate, refreshProfile]);
+  }, [location.hash, location.search, navigate, refreshProfile]);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background px-4">

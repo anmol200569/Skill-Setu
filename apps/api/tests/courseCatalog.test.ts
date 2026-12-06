@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { curatedCoursesData, domainsData, rolesData } from '../prisma/seedData';
+import { curatedCoursesData, domainsData, rolesData, diagnosticQuestionsData } from '../prisma/seedData';
+import { buildPracticeQuizSeeds } from '../prisma/seed-quizzes';
 
 describe('Curated Course Catalog Validation', () => {
   const allowedProviders = new Set([
@@ -92,5 +93,37 @@ describe('Curated Course Catalog Validation', () => {
       ids.add(courseId);
     }
     expect(ids.size).toBe(curatedCoursesData.length);
+  });
+
+  it('covers every single one of the 27 skills with at least 1 curated course', () => {
+    const allSkills = domainsData.flatMap((d) => d.skills);
+    expect(allSkills.length).toBe(27);
+    for (const skill of allSkills) {
+      const matching = curatedCoursesData.filter((c) => c.skillsCovered.includes(skill.code));
+      expect(
+        matching.length,
+        `Skill "${skill.code}" (${skill.name}) has no curated courses`
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it('provides at least 5 diagnostic questions for every skill', () => {
+    const allSkills = domainsData.flatMap((d) => d.skills);
+    for (const skill of allSkills) {
+      const count = diagnosticQuestionsData.filter((q) => q.skillCode === skill.code).length;
+      expect(
+        count,
+        `Skill "${skill.code}" (${skill.name}) has only ${count} diagnostic questions (minimum 5)`
+      ).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it('generates practice quizzes covering all 27 skills', () => {
+    const quizzes = buildPracticeQuizSeeds();
+    const allSkillCodes = new Set(domainsData.flatMap((d) => d.skills.map((s) => s.code)));
+    expect(quizzes.length).toBe(allSkillCodes.size);
+    for (const code of allSkillCodes) {
+      expect(quizzes.some((q) => q.skillCode === code)).toBe(true);
+    }
   });
 });

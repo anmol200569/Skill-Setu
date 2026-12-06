@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { domainsData, rolesData, curatedCoursesData, diagnosticQuestionsData } from './seedData';
+import { seedPracticeQuizzes } from './seed-quizzes';
 
 const prisma = new PrismaClient();
 
@@ -192,7 +193,11 @@ export async function seedDatabase() {
   }
   console.log(`✅ Seeded diagnostic assessment questions.`);
 
-  // 5. Bootstrap Initial Administrator if email configured
+  // 5. Seed Practice Quizzes for all skills
+  const seededQuizCount = await seedPracticeQuizzes(prisma);
+  console.log(`✅ Seeded ${seededQuizCount} practice quizzes across all skills.`);
+
+  // 6. Bootstrap Initial Administrator if email configured
   const adminEmail = process.env.INITIAL_ADMIN_EMAIL;
   if (adminEmail) {
     const existingAdmin = await prisma.user.findUnique({

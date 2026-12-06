@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Sparkles, X, Send, Bot, User, Loader2, ArrowRight } from 'lucide-react';
+import { Sparkles, X, Send, Bot, User, Loader2, ArrowRight, RotateCcw, AlertCircle } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { MarkdownRenderer } from '../ui/MarkdownRenderer';
 
 interface ChatMessage {
   id: string;
@@ -10,37 +11,70 @@ interface ChatMessage {
   createdAt?: string;
 }
 
+const CONV_STORAGE_KEY = 'skill_setu_mentor_conv';
+
 export function AIChatDrawer() {
   const { profile } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [conversationId, setConversationId] = useState<string>('');
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string>(() => {
+    return localStorage.getItem(CONV_STORAGE_KEY) || '';
+  });
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  const createWelcomeMessage = (): ChatMessage => ({
+    id: 'welcome',
+    role: 'assistant',
+    content: `Hi there! I'm your **Skill Setu AI Mentor**. I have your target role (**${profile?.targetRoleName || 'Target Career'}**) in context. Ask a question and I'll keep my answer short and actionable.`
+  });
+
   useEffect(() => {
-    if (isOpen && messages.length === 0) {
-      // Load initial chat welcome message
-      const conv = `conv-${Date.now()}`;
-      setConversationId(conv);
-      setMessages([
-        {
-          id: 'welcome',
-          role: 'assistant',
-          content: `Hi there! I'm your Skill Setu AI Mentor. I have your target role (${profile?.targetRoleName || 'Target Career'}) and current skill assessments in my context. What would you like to explore today?`
-        }
-      ]);
+    if (!isOpen || messages.length > 0) return;
+
+    const existingConvId = conversationId || `conv-${Date.now()}`;
+    if (!conversationId) {
+      setConversationId(existingConvId);
+      localStorage.setItem(CONV_STORAGE_KEY, existingConvId);
+      setMessages([createWelcomeMessage()]);
+      return;
     }
+
+    apiClient<ChatMessage[]>(`/assistant/history?conversationId=${encodeURIComponent(existingConvId)}`)
+      .then((history) => {
+        if (history && history.length > 0) {
+          setMessages(history.filter((m) => m.role === 'user' || m.role === 'assistant'));
+        } else {
+          setMessages([createWelcomeMessage()]);
+        }
+      })
+      .catch(() => {
+        setMessages([createWelcomeMessage()]);
+      });
   }, [isOpen, profile]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isLoading]);
+  }, [messages, isLoading, chatError]);
+
+  const handleNewChat = () => {
+    const nextConv = `conv-${Date.now()}`;
+    setConversationId(nextConv);
+    localStorage.setItem(CONV_STORAGE_KEY, nextConv);
+    setChatError(null);
+    setLastFailedPrompt(null);
+    setMessages([createWelcomeMessage()]);
+  };
 
   const handleSend = async (messageText?: string) => {
     const textToSend = (messageText || input).trim();
     if (!textToSend || isLoading) return;
+
+    setChatError(null);
+    setLastFailedPrompt(null);
 
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
@@ -48,8 +82,10 @@ export function AIChatDrawer() {
       content: textToSend
     };
 
-    setMessages((prev) => [...prev, userMsg]);
-    setInput('');
+    if (!messageText) {
+      setMessages((prev) => [...prev, userMsg]);
+      setInput('');
+    }
     setIsLoading(true);
 
     try {
@@ -61,7 +97,10 @@ export function AIChatDrawer() {
         })
       });
 
-      if (res?.conversationId) setConversationId(res.conversationId);
+      if (res?.conversationId) {
+        setConversationId(res.conversationId);
+        localStorage.setItem(CONV_STORAGE_KEY, res.conversationId);
+      }
 
       setMessages((prev) => [
         ...prev,
@@ -72,14 +111,8 @@ export function AIChatDrawer() {
         }
       ]);
     } catch (err: any) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `error-${Date.now()}`,
-          role: 'assistant',
-          content: `Error: ${err.message || 'Could not connect to AI service. Please check your backend configuration.'}`
-        }
-      ]);
+      setChatError(err.message || 'Could not reach AI Mentor. Please try again.');
+      setLastFailedPrompt(textToSend);
     } finally {
       setIsLoading(false);
     }
@@ -93,20 +126,24 @@ export function AIChatDrawer() {
 
   return (
     <>
-      {/* Floating Toggle Button */}
       {!isOpen && (
         <button
+          type="button"
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-6 right-6 z-40 flex items-center gap-2 rounded-full bg-[#C2410C] px-4 py-3 text-white shadow-lg hover:bg-[#9A3412] active:scale-95 transition-all"
+          aria-label="Open AI Mentor chat"
+          className="fixed bottom-6 right-6 z-40 flex items-center gap-2 rounded-full bg-[#C2410C] px-4 py-3 text-white shadow-lg hover:bg-[#9A3412] active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C] focus-visible:ring-offset-2"
         >
-          <Sparkles className="w-5 h-5 animate-pulse" />
+          <Sparkles className="w-5 h-5" />
           <span className="text-sm font-semibold">Ask AI Mentor</span>
         </button>
       )}
 
-      {/* Slide-out Drawer */}
       {isOpen && (
-        <div className="fixed bottom-6 right-6 z-50 w-[92vw] max-w-md h-[560px] rounded-2xl border border-border bg-card shadow-2xl flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5">
+        <div
+          role="dialog"
+          aria-label="Skill Setu AI Mentor"
+          className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 w-[92vw] max-w-md h-[560px] max-h-[80vh] rounded-2xl border border-border bg-card shadow-2xl flex flex-col overflow-hidden"
+        >
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-secondary/50">
             <div className="flex items-center gap-2.5">
@@ -120,12 +157,25 @@ export function AIChatDrawer() {
                 </p>
               </div>
             </div>
-            <button
-              onClick={() => setIsOpen(false)}
-              className="p-1 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleNewChat}
+                aria-label="Start new conversation"
+                title="New conversation"
+                className="p-1.5 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                aria-label="Close AI Mentor"
+                className="p-1.5 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* Messages Body */}
@@ -141,13 +191,17 @@ export function AIChatDrawer() {
                   </div>
                 )}
                 <div
-                  className={`rounded-xl px-3.5 py-2.5 max-w-[85%] leading-relaxed ${
+                  className={`rounded-xl px-3.5 py-2.5 max-w-[85%] ${
                     m.role === 'user'
-                      ? 'bg-[#C2410C] text-white'
-                      : 'bg-secondary text-secondary-foreground border border-border whitespace-pre-wrap'
+                      ? 'bg-[#C2410C] text-white whitespace-pre-wrap leading-relaxed'
+                      : 'bg-secondary text-secondary-foreground border border-border'
                   }`}
                 >
-                  {m.content}
+                  {m.role === 'assistant' ? (
+                    <MarkdownRenderer content={m.content} />
+                  ) : (
+                    m.content
+                  )}
                 </div>
                 {m.role === 'user' && (
                   <div className="w-6 h-6 rounded-full bg-muted text-muted-foreground flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -164,8 +218,26 @@ export function AIChatDrawer() {
                 </div>
                 <div className="rounded-xl px-3.5 py-2 bg-secondary border border-border flex items-center gap-2 text-muted-foreground">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Consulting skill intelligence models...</span>
+                  <span>Thinking concisely...</span>
                 </div>
+              </div>
+            )}
+
+            {chatError && (
+              <div className="p-3 rounded-xl border border-red-500/20 bg-red-500/5 text-red-600 dark:text-red-400 text-xs space-y-2">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <span>{chatError}</span>
+                </div>
+                {lastFailedPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => handleSend(lastFailedPrompt)}
+                    className="text-[11px] font-semibold underline hover:opacity-80"
+                  >
+                    Retry last message
+                  </button>
+                )}
               </div>
             )}
             <div ref={messagesEndRef} />
@@ -178,6 +250,7 @@ export function AIChatDrawer() {
               {quickQuestions.map((q, i) => (
                 <button
                   key={i}
+                  type="button"
                   onClick={() => handleSend(q)}
                   className="text-left text-foreground/80 hover:text-[#C2410C] flex items-center justify-between py-0.5 truncate"
                 >
@@ -201,11 +274,13 @@ export function AIChatDrawer() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask about your skill gaps or concepts..."
+              aria-label="Ask AI Mentor"
               disabled={isLoading}
               className="flex-1 bg-secondary rounded-lg px-3 py-2 text-xs border border-border focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
             />
             <button
               type="submit"
+              aria-label="Send message"
               disabled={isLoading || !input.trim()}
               className="p-2 rounded-lg bg-[#C2410C] text-white hover:bg-[#9A3412] disabled:opacity-50"
             >

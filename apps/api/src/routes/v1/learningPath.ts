@@ -14,5 +14,6 @@ router.use(authenticate);
 router.get('/', asyncHandler(getLearnerLearningPath));
 router.post('/regenerate', asyncHandler(regenerateLearningPath));
 router.post('/progress', asyncHandler(updateCourseProgress));
+router.post('/add', asyncHandler(updateCourseProgress));
 
 export default router;

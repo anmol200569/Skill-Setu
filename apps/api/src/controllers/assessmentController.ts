@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { submitAssessmentSchema } from '@skill-setu/shared';
+import { AppError } from '../middleware/error';
+import { clearSummaryCache } from '../services/gapAnalysisEngine';
 
 export async function getSkillAssessmentQuestions(req: Request, res: Response): Promise<void> {
   const { skillId } = req.params;
@@ -13,9 +15,8 @@ export async function getSkillAssessmentQuestions(req: Request, res: Response): 
       questionText: true,
       type: true,
       difficulty: true,
-      options: true,
-      explanation: true
-      // Notice: correctAnswers are omitted during test taking
+      options: true
+      // correctAnswers and explanation are omitted during test taking
     }
   });
 
@@ -31,15 +32,23 @@ export async function submitAssessment(req: Request, res: Response): Promise<voi
   });
 
   if (!skill) {
-    res.status(404).json({ error: 'NotFound', message: 'Skill not found' });
-    return;
+    throw new AppError('Skill not found', 404, 'NotFound');
+  }
+
+  if (!validated.answers || validated.answers.length === 0) {
+    throw new AppError('Please answer at least one diagnostic question before submitting.', 400, 'BadRequest');
   }
 
   const questions = await prisma.assessmentQuestion.findMany({
     where: {
+      skillId: validated.skillId,
       id: { in: validated.answers.map((a) => a.questionId) }
     }
   });
+
+  if (questions.length === 0) {
+    throw new AppError('No valid diagnostic questions matched your submission.', 400, 'BadRequest');
+  }
 
   const questionMap = new Map(questions.map((q) => [q.id, q]));
   let correctCount = 0;
@@ -133,6 +142,8 @@ export async function submitAssessment(req: Request, res: Response): Promise<voi
       lastAssessedAt: new Date()
     }
   });
+
+  clearSummaryCache();
 
   res.json({
     attemptId: attempt.id,

@@ -1,23 +1,29 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../lib/api';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Badge } from '../components/ui/Badge';
+import { UserProfile } from '@skill-setu/shared';
 import confetti from 'canvas-confetti';
 import {
   ArrowRight,
   ArrowLeft,
-  CheckCircle2,
   Sparkles,
-  BookOpen,
-  Briefcase,
-  Target,
-  Sliders,
   Globe,
-  Clock
+  Clock,
+  AlertCircle,
+  Loader2,
+  RefreshCw
 } from 'lucide-react';
+
+export function shouldRedirectFromOnboarding(
+  isLoading: boolean,
+  profile: UserProfile | null
+): boolean {
+  return !isLoading && Boolean(profile?.isOnboarded);
+}
 
 interface CareerRoleItem {
   id: string;
@@ -25,6 +31,7 @@ interface CareerRoleItem {
   title: string;
   description: string;
   industryDemand: string;
+  skillsRequired?: { skillId: string }[];
 }
 
 interface SkillItem {
@@ -35,8 +42,10 @@ interface SkillItem {
 }
 
 export function OnboardingPage() {
-  const { user, refreshProfile } = useAuth();
+  const { user, profile, isLoading: authLoading, refreshProfile } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const preselectedRoleCode = searchParams.get('role');
 
   const [step, setStep] = useState(1);
   const totalSteps = 4;
@@ -62,41 +71,77 @@ export function OnboardingPage() {
     'Interactive Quizzes'
   ]);
 
+  const [isLoadingOptions, setIsLoadingOptions] = useState(true);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Fetch Career Roles and Skills on mount
-  useEffect(() => {
-    apiClient<CareerRoleItem[]>('/competency/roles')
-      .then((data) => {
-        setRoles(data || []);
-        if (data && data.length > 0) {
-          setSelectedRoleId(data[0].id);
-        }
-      })
-      .catch((err) => console.warn('Could not load roles:', err));
+  const loadOptions = useCallback(async () => {
+    setIsLoadingOptions(true);
+    setOptionsError(null);
+    try {
+      const [rolesData, skillsData] = await Promise.all([
+        apiClient<CareerRoleItem[]>('/competency/roles'),
+        apiClient<SkillItem[]>('/competency/skills')
+      ]);
+      const loadedRoles = rolesData || [];
+      const loadedSkills = skillsData || [];
+      setRoles(loadedRoles);
+      setSkillsList(loadedSkills);
 
-    apiClient<SkillItem[]>('/competency/skills')
-      .then((data) => {
-        setSkillsList(data || []);
-        // Seed default initial levels for top skills
-        const initialMap: Record<string, number> = {};
-        (data || []).slice(0, 6).forEach((s) => {
-          initialMap[s.id] = 2; // Default baseline 2/5
-        });
-        setSelectedSkillLevels(initialMap);
-      })
-      .catch((err) => console.warn('Could not load skills:', err));
-  }, []);
+      if (loadedRoles.length > 0) {
+        const matched = preselectedRoleCode
+          ? loadedRoles.find((r) => r.code === preselectedRoleCode)
+          : undefined;
+        setSelectedRoleId((prev) => prev || matched?.id || loadedRoles[0].id);
+      }
+
+      const initialMap: Record<string, number> = {};
+      loadedSkills.slice(0, 8).forEach((s) => {
+        initialMap[s.id] = 2;
+      });
+      setSelectedSkillLevels((prev) => (Object.keys(prev).length > 0 ? prev : initialMap));
+    } catch (err: any) {
+      setOptionsError(err.message || 'Unable to load career roles and skills.');
+    } finally {
+      setIsLoadingOptions(false);
+    }
+  }, [preselectedRoleCode]);
+
+  useEffect(() => {
+    if (!shouldRedirectFromOnboarding(authLoading, profile)) {
+      loadOptions();
+    }
+  }, [authLoading, profile, loadOptions]);
+
+  // Guard: already onboarded users must not repeat the onboarding wizard
+  if (shouldRedirectFromOnboarding(authLoading, profile)) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   const handleNext = () => {
-    if (step === 1 && !fullName.trim()) {
-      setErrorMsg('Please enter your full name to proceed.');
+    if (step === 1 && fullName.trim().length < 2) {
+      setErrorMsg('Please enter your full name (at least 2 characters) to proceed.');
+      return;
+    }
+    if (step === 1 && education.trim().length < 2) {
+      setErrorMsg('Please enter your education background to proceed.');
+      return;
+    }
+    if (step === 2 && !selectedRoleId) {
+      setErrorMsg('Please select a target career role before continuing.');
       return;
     }
     setErrorMsg(null);
     setStep((prev) => Math.min(totalSteps, prev + 1));
   };
+
+  const selectedRoleObj = roles.find((r) => r.id === selectedRoleId);
+  const roleSkillIds = new Set((selectedRoleObj?.skillsRequired || []).map((sr) => sr.skillId));
+  const prioritizedSkills =
+    roleSkillIds.size > 0
+      ? skillsList.filter((s) => roleSkillIds.has(s.id))
+      : skillsList.slice(0, 8);
 
   const handleBack = () => {
     setErrorMsg(null);
@@ -138,7 +183,7 @@ export function OnboardingPage() {
       });
 
       await refreshProfile();
-      navigate('/dashboard');
+      navigate('/dashboard', { replace: true });
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to save profile. Please try again.');
       setIsSubmitting(false);
@@ -261,6 +306,23 @@ export function OnboardingPage() {
                 <label className="block text-xs font-medium text-foreground/80 mb-2">
                   Select Your Target Technology Role
                 </label>
+                {isLoadingOptions ? (
+                  <div className="py-10 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
+                    <Loader2 className="w-5 h-5 animate-spin text-[#C2410C]" />
+                    <span>Loading career roles...</span>
+                  </div>
+                ) : optionsError ? (
+                  <div className="p-4 rounded-xl border border-red-500/20 bg-red-500/5 text-xs text-red-600 space-y-2">
+                    <div className="flex items-center gap-2 font-semibold">
+                      <AlertCircle className="w-4 h-4" />
+                      <span>{optionsError}</span>
+                    </div>
+                    <Button type="button" size="sm" variant="outline" onClick={loadOptions}>
+                      <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                      Retry
+                    </Button>
+                  </div>
+                ) : (
                 <div className="space-y-3 max-h-[320px] overflow-y-auto pr-1">
                   {roles.map((r) => (
                     <div
@@ -282,6 +344,7 @@ export function OnboardingPage() {
                     </div>
                   ))}
                 </div>
+                )}
               </div>
 
               <Input
@@ -301,7 +364,7 @@ export function OnboardingPage() {
               </div>
 
               <div className="space-y-4 max-h-[340px] overflow-y-auto pr-1">
-                {skillsList.slice(0, 7).map((skill) => {
+                {prioritizedSkills.map((skill) => {
                   const currentLevel = selectedSkillLevels[skill.id] || 1;
                   return (
                     <div key={skill.id} className="p-3.5 rounded-lg border border-border bg-card">

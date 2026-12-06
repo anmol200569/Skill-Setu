@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { apiClient } from '../../lib/api';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -8,16 +8,14 @@ import { Modal } from '../../components/ui/Modal';
 import {
   Sparkles,
   Upload,
-  FileText,
   FileCheck,
   Download,
   Play,
   CheckCircle2,
   AlertCircle,
-  HelpCircle,
-  Clock,
-  BookOpen,
-  Loader2
+  Loader2,
+  RefreshCw,
+  Clock
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -45,59 +43,88 @@ interface Question {
   topicTag: string;
 }
 
-export function QuizzesPage() {
+export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean }) {
   const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [pageFeedbackError, setPageFeedbackError] = useState<string | null>(null);
 
   // Creation State
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(openGenerator);
   const [creationMode, setCreationMode] = useState<'upload' | 'paste' | 'topic'>('upload');
   const [title, setTitle] = useState('');
   const [pastedText, setPastedText] = useState('');
+  const [topicPrompt, setTopicPrompt] = useState('');
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [extractedPreview, setExtractedPreview] = useState('');
   const [isExtracting, setIsExtracting] = useState(false);
   const [questionCount, setQuestionCount] = useState(5);
   const [difficulty, setDifficulty] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate');
   const [language, setLanguage] = useState<'en' | 'hi'>('en');
-  const [allowedTypes, setAllowedTypes] = useState<('single_mcq' | 'multi_mcq' | 'true_false')[]>([
-    'single_mcq',
-    'true_false'
-  ]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Attempt State
-  const [activeQuiz, setActiveQuiz] = useState<any | null>(null);
+  const [activeQuiz, setActiveQuiz] = useState<QuizItem | null>(null);
   const [quizQuestions, setQuizQuestions] = useState<Question[]>([]);
+  const [isLoadingQuiz, setIsLoadingQuiz] = useState(false);
+  const [quizLoadError, setQuizLoadError] = useState<string | null>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [userSelections, setUserSelections] = useState<Record<string, string[]>>({});
   const [timeSpent, setTimeSpent] = useState(0);
   const [isSubmittingAttempt, setIsSubmittingAttempt] = useState(false);
+  const [submitAttemptError, setSubmitAttemptError] = useState<string | null>(null);
   const [attemptResult, setAttemptResult] = useState<any | null>(null);
   const [isAttemptModalOpen, setIsAttemptModalOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    loadQuizzes();
-  }, []);
+    if (openGenerator) {
+      setIsCreateModalOpen(true);
+    }
+  }, [openGenerator]);
 
-  const loadQuizzes = async () => {
+  const loadQuizzes = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const data = await apiClient<QuizItem[]>('/quizzes');
       setQuizzes(data || []);
     } catch (err: any) {
-      console.warn('Could not load quizzes:', err);
+      setLoadError(err.message || 'Could not load quizzes. Please try again.');
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    loadQuizzes();
+  }, [loadQuizzes]);
+
+  // Active attempt timer
+  useEffect(() => {
+    if (!isAttemptModalOpen || isLoadingQuiz || attemptResult || quizQuestions.length === 0) return;
+    const interval = window.setInterval(() => {
+      setTimeSpent((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [isAttemptModalOpen, isLoadingQuiz, attemptResult, quizQuestions.length]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
+    if (ext === '.ppt') {
+      setErrorMsg('Legacy binary .ppt files are not supported. Please convert to .pptx or .pdf and try again.');
+      return;
+    }
+
+    if (!['.pdf', '.docx', '.pptx', '.txt'].includes(ext)) {
+      setErrorMsg('Unsupported file format. Please upload a PDF, DOCX, PPTX, or TXT file.');
+      return;
+    }
 
     if (file.size > 10 * 1024 * 1024) {
       setErrorMsg('File size exceeds the maximum 10 MB limit.');
@@ -122,19 +149,28 @@ export function QuizzesPage() {
         setTitle(file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ') + ' Quiz');
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to extract text from document');
+      setUploadedFile(null);
+      setErrorMsg(err.message || 'Failed to extract text from document.');
     } finally {
       setIsExtracting(false);
     }
   };
 
   const handleGenerate = async () => {
-    if (!title.trim()) {
-      setErrorMsg('Please enter a quiz title.');
+    if (title.trim().length < 3) {
+      setErrorMsg('Please enter a quiz title (at least 3 characters).');
       return;
     }
-    if (!pastedText.trim() || pastedText.length < 20) {
-      setErrorMsg('Please provide study material text or upload a document (at least 20 characters).');
+
+    const material =
+      creationMode === 'topic' ? topicPrompt.trim() : pastedText.trim();
+
+    if (material.length < 20) {
+      setErrorMsg(
+        creationMode === 'topic'
+          ? 'Please describe the topic and key concepts (at least 20 characters).'
+          : 'Please provide study material text or upload a readable document (at least 20 characters).'
+      );
       return;
     }
 
@@ -145,13 +181,18 @@ export function QuizzesPage() {
       await apiClient('/quizzes/generate', {
         method: 'POST',
         body: JSON.stringify({
-          title,
-          topicOrText: pastedText,
+          title: title.trim(),
+          topicOrText: material,
           questionCount: Number(questionCount),
           difficulty,
           language,
-          allowedTypes,
-          sourceType: creationMode === 'upload' ? 'uploaded_document' : 'pasted_text',
+          allowedTypes: ['single_mcq', 'true_false'],
+          sourceType:
+            creationMode === 'upload'
+              ? 'uploaded_document'
+              : creationMode === 'topic'
+                ? 'topic_prompt'
+                : 'pasted_text',
           sourceFilename: uploadedFile?.name
         })
       });
@@ -170,6 +211,7 @@ export function QuizzesPage() {
   const resetForm = () => {
     setTitle('');
     setPastedText('');
+    setTopicPrompt('');
     setUploadedFile(null);
     setExtractedPreview('');
     setErrorMsg(null);
@@ -177,21 +219,28 @@ export function QuizzesPage() {
 
   const startQuiz = async (quiz: QuizItem) => {
     setActiveQuiz(quiz);
+    setQuizQuestions([]);
+    setQuizLoadError(null);
+    setSubmitAttemptError(null);
     setCurrentIdx(0);
     setUserSelections({});
     setTimeSpent(0);
     setAttemptResult(null);
+    setIsLoadingQuiz(true);
     setIsAttemptModalOpen(true);
 
     try {
       const full = await apiClient<any>(`/quizzes/${quiz.id}`);
       setQuizQuestions(full.questions || []);
     } catch (err: any) {
-      console.warn('Could not load quiz questions:', err);
+      setQuizLoadError(err.message || 'Could not load quiz questions.');
+    } finally {
+      setIsLoadingQuiz(false);
     }
   };
 
   const toggleAnswer = (questionId: string, optionId: string, type: string) => {
+    setSubmitAttemptError(null);
     if (type === 'multi_mcq') {
       const current = userSelections[questionId] || [];
       const updated = current.includes(optionId)
@@ -205,12 +254,19 @@ export function QuizzesPage() {
 
   const submitQuizAnswers = async () => {
     if (!activeQuiz) return;
-    setIsSubmittingAttempt(true);
-
     const answersPayload = quizQuestions.map((q) => ({
       questionId: q.id,
       selectedOptions: userSelections[q.id] || []
     }));
+
+    const hasAnyAnswer = answersPayload.some((a) => a.selectedOptions.length > 0);
+    if (!hasAnyAnswer) {
+      setSubmitAttemptError('Please select at least one answer before submitting.');
+      return;
+    }
+
+    setIsSubmittingAttempt(true);
+    setSubmitAttemptError(null);
 
     try {
       const result = await apiClient('/quizzes/submit', {
@@ -226,13 +282,14 @@ export function QuizzesPage() {
       confetti({ particleCount: 100, spread: 70 });
       loadQuizzes();
     } catch (err: any) {
-      console.warn('Quiz submission error:', err);
+      setSubmitAttemptError(err.message || 'Failed to submit quiz. Please try again.');
     } finally {
       setIsSubmittingAttempt(false);
     }
   };
 
   const exportPdf = async (quizId: string) => {
+    setPageFeedbackError(null);
     try {
       const blob = await apiClient<Blob>(`/quizzes/${quizId}/export-pdf`);
       const url = window.URL.createObjectURL(blob);
@@ -242,8 +299,9 @@ export function QuizzesPage() {
       document.body.appendChild(a);
       a.click();
       a.remove();
+      window.URL.revokeObjectURL(url);
     } catch (err: any) {
-      alert('Could not download PDF: ' + err.message);
+      setPageFeedbackError('Could not download PDF: ' + (err.message || 'Export failed'));
     }
   };
 
@@ -259,7 +317,7 @@ export function QuizzesPage() {
             Study Quizzes & Exam Simulator
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Generate customized diagnostic quizzes from your PDFs, lecture decks, or study material using Gemini AI.
+            Practice with curated skill quizzes or generate custom quizzes from your PDFs, notes, or topics.
           </p>
         </div>
 
@@ -269,6 +327,13 @@ export function QuizzesPage() {
         </Button>
       </div>
 
+      {pageFeedbackError && (
+        <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          <span>{pageFeedbackError}</span>
+        </div>
+      )}
+
       {/* Quizzes List */}
       {isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-pulse">
@@ -276,12 +341,22 @@ export function QuizzesPage() {
             <div key={i} className="h-56 bg-card rounded-xl border border-border" />
           ))}
         </div>
+      ) : loadError ? (
+        <div className="text-center py-16 bg-card rounded-2xl border border-border space-y-3">
+          <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
+          <h3 className="font-serif text-lg font-bold text-foreground">Unable to Load Quizzes</h3>
+          <p className="text-xs text-muted-foreground max-w-sm mx-auto">{loadError}</p>
+          <Button onClick={loadQuizzes} size="sm" variant="outline">
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+            Retry
+          </Button>
+        </div>
       ) : quizzes.length === 0 ? (
         <div className="text-center py-16 bg-card rounded-2xl border border-border text-muted-foreground space-y-3">
           <FileCheck className="w-12 h-12 text-[#C2410C] mx-auto" />
-          <h3 className="font-serif text-lg font-bold text-foreground">No quizzes generated yet</h3>
+          <h3 className="font-serif text-lg font-bold text-foreground">No quizzes available yet</h3>
           <p className="text-xs max-w-sm mx-auto">
-            Upload your first lecture PDF, slide deck, or paste notes to generate an interactive practice quiz.
+            Upload your first lecture PDF, paste notes, or enter a topic to generate an interactive practice quiz.
           </p>
           <Button onClick={() => setIsCreateModalOpen(true)} size="sm">
             Generate Your First Quiz
@@ -304,8 +379,9 @@ export function QuizzesPage() {
                 <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2">{quiz.description}</p>
               </CardHeader>
 
-              <CardContent className="pt-0 border-t border-border mt-3 pt-3 flex items-center justify-between">
+              <CardContent className="border-t border-border mt-3 pt-3 flex items-center justify-between">
                 <button
+                  type="button"
                   onClick={() => exportPdf(quiz.id)}
                   className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
                   title="Download printable PDF quiz with answer key"
@@ -340,7 +416,7 @@ export function QuizzesPage() {
           )}
 
           {/* Mode Tabs */}
-          <div className="flex border-b border-border pb-2 gap-4 text-xs font-semibold">
+          <div className="flex flex-wrap border-b border-border pb-2 gap-4 text-xs font-semibold">
             <button
               type="button"
               onClick={() => setCreationMode('upload')}
@@ -355,9 +431,17 @@ export function QuizzesPage() {
             >
               Paste Notes / Text
             </button>
+            <button
+              type="button"
+              onClick={() => setCreationMode('topic')}
+              className={`pb-1 ${creationMode === 'topic' ? 'text-[#C2410C] border-b-2 border-[#C2410C]' : 'text-muted-foreground'}`}
+            >
+              Topic Prompt
+            </button>
           </div>
 
           <Input
+            id="quiz-title"
             label="Quiz Title"
             placeholder="e.g. Distributed Database & Consensus Quiz"
             value={title}
@@ -374,7 +458,7 @@ export function QuizzesPage() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".pdf,.docx,.pptx,.txt,.ppt"
+                  accept=".pdf,.docx,.pptx,.txt"
                   className="hidden"
                   onChange={handleFileUpload}
                 />
@@ -395,7 +479,7 @@ export function QuizzesPage() {
                   <div className="flex flex-col items-center gap-1.5 text-xs text-muted-foreground">
                     <Upload className="w-8 h-8 text-[#C2410C]/80" />
                     <span className="font-semibold text-foreground">Click to upload study material</span>
-                    <span>Supports PDF, DOCX, PPTX, TXT (up to 10 MB)</span>
+                    <span>Supports PDF, DOCX, PPTX, TXT (up to 10 MB; legacy .ppt not supported)</span>
                   </div>
                 )}
               </div>
@@ -405,10 +489,27 @@ export function QuizzesPage() {
                 </p>
               )}
             </div>
+          ) : creationMode === 'topic' ? (
+            <div className="space-y-1.5">
+              <label htmlFor="topic-prompt" className="block text-xs font-medium text-foreground/80">
+                Topic & Focus Areas
+              </label>
+              <textarea
+                id="topic-prompt"
+                rows={4}
+                value={topicPrompt}
+                onChange={(e) => setTopicPrompt(e.target.value)}
+                placeholder="Describe the topic, concepts, or sub-skills you want tested (at least 20 characters)..."
+                className="w-full bg-secondary rounded-lg p-3 text-xs border border-border focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
+              />
+            </div>
           ) : (
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-foreground/80">Paste Learning Material</label>
+              <label htmlFor="paste-material" className="block text-xs font-medium text-foreground/80">
+                Paste Learning Material
+              </label>
               <textarea
+                id="paste-material"
                 rows={5}
                 value={pastedText}
                 onChange={(e) => setPastedText(e.target.value)}
@@ -419,10 +520,11 @@ export function QuizzesPage() {
           )}
 
           {/* Configuration Grid */}
-          <div className="grid grid-cols-3 gap-3 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
             <div>
-              <label className="block text-[11px] font-medium text-foreground/80 mb-1">Questions</label>
+              <label htmlFor="quiz-q-count" className="block text-[11px] font-medium text-foreground/80 mb-1">Questions</label>
               <select
+                id="quiz-q-count"
                 value={questionCount}
                 onChange={(e) => setQuestionCount(parseInt(e.target.value, 10))}
                 className="w-full bg-secondary rounded-md p-2 text-xs border border-border focus:ring-1 focus:ring-[#C2410C]"
@@ -435,8 +537,9 @@ export function QuizzesPage() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-foreground/80 mb-1">Difficulty</label>
+              <label htmlFor="quiz-difficulty" className="block text-[11px] font-medium text-foreground/80 mb-1">Difficulty</label>
               <select
+                id="quiz-difficulty"
                 value={difficulty}
                 onChange={(e) => setDifficulty(e.target.value as any)}
                 className="w-full bg-secondary rounded-md p-2 text-xs border border-border focus:ring-1 focus:ring-[#C2410C]"
@@ -448,8 +551,9 @@ export function QuizzesPage() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-foreground/80 mb-1">Language</label>
+              <label htmlFor="quiz-language" className="block text-[11px] font-medium text-foreground/80 mb-1">Language</label>
               <select
+                id="quiz-language"
                 value={language}
                 onChange={(e) => setLanguage(e.target.value as any)}
                 className="w-full bg-secondary rounded-md p-2 text-xs border border-border focus:ring-1 focus:ring-[#C2410C]"
@@ -484,13 +588,36 @@ export function QuizzesPage() {
         title={activeQuiz?.title || 'Quiz Attempt'}
         className="max-w-2xl"
       >
-        {quizQuestions.length === 0 ? (
+        {isLoadingQuiz ? (
           <div className="py-12 text-center text-sm text-muted-foreground space-y-2">
             <Loader2 className="w-6 h-6 animate-spin text-[#C2410C] mx-auto" />
             <p>Loading quiz questions...</p>
           </div>
+        ) : quizLoadError ? (
+          <div className="py-8 text-center space-y-3">
+            <AlertCircle className="w-8 h-8 text-red-600 mx-auto" />
+            <p className="text-sm font-semibold text-foreground">Unable to Load Quiz</p>
+            <p className="text-xs text-muted-foreground">{quizLoadError}</p>
+            <div className="flex justify-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => setIsAttemptModalOpen(false)}>
+                Close
+              </Button>
+              {activeQuiz && (
+                <Button size="sm" onClick={() => startQuiz(activeQuiz)}>
+                  Retry
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : quizQuestions.length === 0 ? (
+          <div className="py-10 text-center space-y-3">
+            <AlertCircle className="w-8 h-8 text-muted-foreground mx-auto" />
+            <p className="text-sm font-semibold text-foreground">This quiz has no questions</p>
+            <Button size="sm" variant="outline" onClick={() => setIsAttemptModalOpen(false)}>
+              Close
+            </Button>
+          </div>
         ) : attemptResult ? (
-          /* Result View with Weak Topics */
           <div className="space-y-6 py-2">
             <div className="p-6 rounded-2xl bg-secondary/50 border border-border text-center space-y-2">
               <h3 className="text-2xl font-serif font-bold text-foreground">
@@ -500,11 +627,10 @@ export function QuizzesPage() {
                 {attemptResult.scorePercentage}%
               </div>
               <p className="text-xs text-muted-foreground">
-                Answered <strong className="text-foreground">{attemptResult.correctAnswersCount}</strong> out of <strong className="text-foreground">{attemptResult.totalQuestions}</strong> questions correctly.
+                Answered <strong className="text-foreground">{attemptResult.correctAnswersCount}</strong> out of <strong className="text-foreground">{attemptResult.totalQuestions}</strong> questions correctly in {timeSpent}s.
               </p>
             </div>
 
-            {/* Weak Topics Feedback */}
             {attemptResult.weakTopics?.length > 0 && (
               <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-2 text-xs">
                 <div className="font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
@@ -520,7 +646,6 @@ export function QuizzesPage() {
               </div>
             )}
 
-            {/* Detailed Answers breakdown */}
             <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
               {attemptResult.answers?.map((ans: any, idx: number) => (
                 <div
@@ -545,7 +670,7 @@ export function QuizzesPage() {
             <div className="flex gap-3">
               <Button
                 variant="outline"
-                onClick={() => exportPdf(activeQuiz.id)}
+                onClick={() => activeQuiz && exportPdf(activeQuiz.id)}
                 className="flex-1 flex items-center justify-center gap-1.5"
               >
                 <Download className="w-4 h-4" />
@@ -557,20 +682,31 @@ export function QuizzesPage() {
             </div>
           </div>
         ) : (
-          /* Question View */
           <div className="space-y-6 py-2">
             <div className="flex items-center justify-between text-xs text-muted-foreground border-b border-border pb-2">
               <span>Question {currentIdx + 1} of {quizQuestions.length}</span>
-              <span className="font-mono text-[10px] bg-secondary px-2 py-0.5 rounded">
-                {quizQuestions[currentIdx].topicTag}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  {timeSpent}s
+                </span>
+                <span className="font-mono text-[10px] bg-secondary px-2 py-0.5 rounded">
+                  {quizQuestions[currentIdx].topicTag}
+                </span>
+              </div>
             </div>
+
+            {submitAttemptError && (
+              <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{submitAttemptError}</span>
+              </div>
+            )}
 
             <div className="text-sm font-semibold text-foreground leading-relaxed">
               {quizQuestions[currentIdx].questionText}
             </div>
 
-            {/* Options */}
             <div className="space-y-2.5">
               {quizQuestions[currentIdx].options.map((opt) => {
                 const isSelected = (userSelections[quizQuestions[currentIdx].id] || []).includes(opt.id);
@@ -604,7 +740,6 @@ export function QuizzesPage() {
               })}
             </div>
 
-            {/* Navigation buttons */}
             <div className="flex items-center justify-between pt-4 border-t border-border">
               <Button
                 variant="outline"

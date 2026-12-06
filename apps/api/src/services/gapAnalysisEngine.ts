@@ -43,6 +43,7 @@ export interface GapComputationInput {
 export function computeSkillGapMetrics(
   roleRequirements: {
     skillId: string;
+    skillCode?: string;
     skillName: string;
     domainName: string;
     requiredProficiency: number;
@@ -97,6 +98,7 @@ export function computeSkillGapMetrics(
     if (gap > 0) {
       gaps.push({
         skillId: req.skillId,
+        skillCode: req.skillCode,
         skillName: req.skillName,
         domainName: req.domainName,
         requiredLevel: req.requiredProficiency,
@@ -177,6 +179,7 @@ export async function analyzeLearnerSkillGaps(
 
   const formattedReqs = role.skillsRequired.map((r) => ({
     skillId: r.skillId,
+    skillCode: r.skill.code,
     skillName: r.skill.name,
     domainName: r.skill.domain.name,
     requiredProficiency: r.requiredProficiency,
