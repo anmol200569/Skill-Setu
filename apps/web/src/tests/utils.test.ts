@@ -3,7 +3,9 @@ import { cn, formatDuration, formatProficiency } from '../lib/utils';
 
 describe('Frontend Utility Helpers', () => {
   it('correctly merges conditional Tailwind CSS class names', () => {
-    const result = cn('base-class', true && 'active-class', false && 'hidden-class');
+    const isActive = Boolean(1);
+    const isHidden = Boolean(0);
+    const result = cn('base-class', isActive && 'active-class', isHidden && 'hidden-class');
     expect(result).toBe('base-class active-class');
   });
 

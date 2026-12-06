@@ -44,10 +44,12 @@ export function CourseDetailPage() {
   const [isAdding, setIsAdding] = useState(false);
   const [actionMessage, setActionMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const loadCourse = useCallback(async () => {
+  const loadCourse = useCallback(async (showSpinner = true) => {
     if (!id) return;
-    setIsLoading(true);
-    setError(null);
+    if (showSpinner) {
+      setIsLoading(true);
+      setError(null);
+    }
     try {
       const data = await apiClient<CourseDetail>(`/courses/${id}`);
       setCourse(data);
@@ -59,7 +61,7 @@ export function CourseDetailPage() {
   }, [id]);
 
   useEffect(() => {
-    loadCourse();
+    Promise.resolve().then(() => loadCourse(false));
   }, [loadCourse]);
 
   useEffect(() => {
@@ -124,7 +126,7 @@ export function CourseDetailPage() {
                   Back to Catalogue
                 </Button>
               </Link>
-              <Button size="sm" onClick={loadCourse}>
+              <Button size="sm" onClick={() => loadCourse(true)}>
                 <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
                 Retry
               </Button>

@@ -51,9 +51,11 @@ export function CoursesPage() {
   const [isEnrolling, setIsEnrolling] = useState(false);
   const [enrollMessage, setEnrollMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const fetchCourses = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
+  const fetchCourses = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setLoadError(null);
+    }
     try {
       const queryParams = new URLSearchParams();
       if (search.trim()) queryParams.set('search', search.trim());
@@ -88,11 +90,11 @@ export function CoursesPage() {
   }, []);
 
   useEffect(() => {
-    fetchCourses();
-  }, [difficultyFilter, languageFilter, freeOnly]);
+    Promise.resolve().then(() => fetchCourses(false));
+  }, [difficultyFilter, languageFilter, freeOnly]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    fetchLearningPathCourseIds();
+    Promise.resolve().then(() => fetchLearningPathCourseIds());
   }, [fetchLearningPathCourseIds]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -244,7 +246,7 @@ export function CoursesPage() {
           <AlertCircle className="w-10 h-10 mx-auto text-red-600" />
           <p className="text-base font-semibold text-foreground">Unable to Load Courses</p>
           <p className="text-xs text-muted-foreground">{loadError}</p>
-          <Button size="sm" variant="outline" onClick={fetchCourses}>
+          <Button size="sm" variant="outline" onClick={() => fetchCourses(true)}>
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
             Retry
           </Button>

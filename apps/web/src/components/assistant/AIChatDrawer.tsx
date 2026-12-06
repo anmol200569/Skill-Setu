@@ -22,39 +22,56 @@ export function AIChatDrawer() {
   const [chatError, setChatError] = useState<string | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string>(() => {
-    return localStorage.getItem(CONV_STORAGE_KEY) || '';
+    const stored = localStorage.getItem(CONV_STORAGE_KEY);
+    if (stored) return stored;
+    const next = `conv-${Date.now()}`;
+    localStorage.setItem(CONV_STORAGE_KEY, next);
+    return next;
   });
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  const targetRoleLabel = profile?.targetRoleName || 'Target Career';
   const createWelcomeMessage = (): ChatMessage => ({
     id: 'welcome',
     role: 'assistant',
-    content: `Hi there! I'm your **Skill Setu AI Mentor**. I have your target role (**${profile?.targetRoleName || 'Target Career'}**) in context. Ask a question and I'll keep my answer short and actionable.`
+    content: `Hi there! I'm your **Skill Setu AI Mentor**. I have your target role (**${targetRoleLabel}**) in context. Ask a question and I'll keep my answer short and actionable.`
   });
 
   useEffect(() => {
     if (!isOpen || messages.length > 0) return;
 
-    const existingConvId = conversationId || `conv-${Date.now()}`;
-    if (!conversationId) {
-      setConversationId(existingConvId);
-      localStorage.setItem(CONV_STORAGE_KEY, existingConvId);
-      setMessages([createWelcomeMessage()]);
-      return;
-    }
-
-    apiClient<ChatMessage[]>(`/assistant/history?conversationId=${encodeURIComponent(existingConvId)}`)
+    let cancelled = false;
+    apiClient<ChatMessage[]>(`/assistant/history?conversationId=${encodeURIComponent(conversationId)}`)
       .then((history) => {
-        if (history && history.length > 0) {
-          setMessages(history.filter((m) => m.role === 'user' || m.role === 'assistant'));
-        } else {
-          setMessages([createWelcomeMessage()]);
-        }
+        if (cancelled) return;
+        const filtered = (history || []).filter((m) => m.role === 'user' || m.role === 'assistant');
+        setMessages(
+          filtered.length > 0
+            ? filtered
+            : [
+                {
+                  id: 'welcome',
+                  role: 'assistant',
+                  content: `Hi there! I'm your **Skill Setu AI Mentor**. I have your target role (**${targetRoleLabel}**) in context. Ask a question and I'll keep my answer short and actionable.`
+                }
+              ]
+        );
       })
       .catch(() => {
-        setMessages([createWelcomeMessage()]);
+        if (cancelled) return;
+        setMessages([
+          {
+            id: 'welcome',
+            role: 'assistant',
+            content: `Hi there! I'm your **Skill Setu AI Mentor**. I have your target role (**${targetRoleLabel}**) in context. Ask a question and I'll keep my answer short and actionable.`
+          }
+        ]);
       });
-  }, [isOpen, profile]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, conversationId, messages.length, targetRoleLabel]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });

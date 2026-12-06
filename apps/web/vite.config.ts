@@ -12,6 +12,18 @@ export default defineConfig({
       '@skill-setu/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts')
     }
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          charts: ['recharts'],
+          supabase: ['@supabase/supabase-js'],
+          ui: ['lucide-react', 'i18next', 'react-i18next']
+        }
+      }
+    }
+  },
   server: {
     port: 5173,
     host: true,

@@ -12,9 +12,11 @@ export function QuizManagerPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const loadQuizzes = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
+  const loadQuizzes = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setLoadError(null);
+    }
     try {
       const data = await apiClient<any[]>('/quizzes?publishedOnly=false');
       setQuizzes(data || []);
@@ -26,7 +28,7 @@ export function QuizManagerPage() {
   }, []);
 
   useEffect(() => {
-    loadQuizzes();
+    Promise.resolve().then(() => loadQuizzes(false));
   }, [loadQuizzes]);
 
   const togglePublish = async (quiz: any) => {
@@ -86,7 +88,7 @@ export function QuizManagerPage() {
             <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
             <h3 className="font-serif text-lg font-bold text-foreground">Unable to Load Quizzes</h3>
             <p className="text-xs text-muted-foreground">{loadError}</p>
-            <Button size="sm" variant="outline" onClick={loadQuizzes}>
+            <Button size="sm" variant="outline" onClick={() => loadQuizzes(true)}>
               <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
               Retry
             </Button>

@@ -41,7 +41,7 @@ export function extractJsonFromText<T>(text: string): T {
   // Find first { or [ and last } or ]
   const firstBrace = cleaned.indexOf('{');
   const firstBracket = cleaned.indexOf('[');
-  let startIdx = 0;
+  let startIdx: number;
   if (firstBrace !== -1 && (firstBracket === -1 || firstBrace < firstBracket)) {
     startIdx = firstBrace;
     const lastBrace = cleaned.lastIndexOf('}');
@@ -201,17 +201,17 @@ export async function generateGeminiCompletion(
     const durationMs = Date.now() - startTime;
     console.error(`[AI] Gemini call failed after ${durationMs}ms`);
     if (error.message?.includes('timed out')) {
-      throw new Error(`AI service timeout: Inference exceeded ${timeoutMs}ms limit.`);
+      throw new Error(`AI service timeout: Inference exceeded ${timeoutMs}ms limit.`, { cause: error });
     }
     if (error.message?.includes('429') || error.message?.includes('quota') || error.message?.includes('RESOURCE_EXHAUSTED')) {
-      throw new Error('Gemini API quota exceeded or rate limit reached. Please verify your Google AI Studio plan.');
+      throw new Error('Gemini API quota exceeded or rate limit reached. Please verify your Google AI Studio plan.', { cause: error });
     }
     if (error.message?.includes('API_KEY_INVALID') || error.message?.includes('API key not valid')) {
-      throw new Error('Invalid GEMINI_API_KEY. Please verify your key at https://aistudio.google.com/apikey.');
+      throw new Error('Invalid GEMINI_API_KEY. Please verify your key at https://aistudio.google.com/apikey.', { cause: error });
     }
     if (error.message?.includes('503') || error.message?.includes('UNAVAILABLE')) {
-      throw new Error('Gemini AI service is temporarily unavailable. Please retry shortly.');
+      throw new Error('Gemini AI service is temporarily unavailable. Please retry shortly.', { cause: error });
     }
-    throw new Error(`AI service failure: ${error.message}`);
+    throw new Error(`AI service failure: ${error.message}`, { cause: error });
   }
 }

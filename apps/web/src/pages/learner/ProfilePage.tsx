@@ -34,22 +34,11 @@ export function ProfilePage() {
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!profile) return;
-    setFullName(profile.fullName || '');
-    setEducation(profile.education || '');
-    setExperienceYears(profile.experienceYears ?? 0);
-    setCurrentStatus(profile.currentStatus || 'student');
-    setCurrentRole(profile.currentRole || '');
-    setTargetRoleId(profile.targetRoleId || '');
-    setCareerGoals(profile.careerGoals || '');
-    setPreferredLanguage((profile.preferredLanguage as 'en' | 'hi') || 'en');
-    setWeeklyStudyHours(profile.weeklyStudyHours ?? 10);
-  }, [profile]);
-
-  const loadProfileData = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
+  const loadProfileData = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setLoadError(null);
+    }
     try {
       const [rolesData, profileData] = await Promise.all([
         apiClient<any[]>('/competency/roles'),
@@ -77,7 +66,7 @@ export function ProfilePage() {
   }, []);
 
   useEffect(() => {
-    loadProfileData();
+    Promise.resolve().then(() => loadProfileData(false));
   }, [loadProfileData]);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -135,7 +124,7 @@ export function ProfilePage() {
           <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
           <h2 className="font-serif text-xl font-bold text-foreground">Profile Unavailable</h2>
           <p className="text-xs text-muted-foreground">{loadError}</p>
-          <Button size="sm" variant="outline" onClick={loadProfileData}>
+          <Button size="sm" variant="outline" onClick={() => loadProfileData(true)}>
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
             Retry
           </Button>

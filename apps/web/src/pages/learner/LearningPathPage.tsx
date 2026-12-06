@@ -40,9 +40,11 @@ export function LearningPathPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [isRegenerating, setIsRegenerating] = useState(false);
 
-  const loadLearningPath = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
+  const loadLearningPath = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setLoadError(null);
+    }
     try {
       const path = await apiClient('/learning-paths');
       setLearningPath(path);
@@ -54,7 +56,7 @@ export function LearningPathPage() {
   }, []);
 
   useEffect(() => {
-    loadLearningPath();
+    Promise.resolve().then(() => loadLearningPath(false));
   }, [loadLearningPath]);
 
   const handleRegenerate = async () => {
@@ -116,7 +118,7 @@ export function LearningPathPage() {
           <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
           <h2 className="font-serif text-xl font-bold text-foreground">Unable to Load Learning Path</h2>
           <p className="text-xs text-muted-foreground max-w-md mx-auto">{loadError}</p>
-          <Button size="sm" variant="outline" onClick={loadLearningPath}>
+          <Button size="sm" variant="outline" onClick={() => loadLearningPath(true)}>
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
             Retry
           </Button>

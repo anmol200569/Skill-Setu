@@ -27,7 +27,7 @@ export async function uploadStudyMaterial(req: Request, res: Response): Promise<
     throw new AppError(err.message || 'Invalid file', 400, 'UploadError');
   }
 
-  let extractedText = '';
+  let extractedText: string;
   try {
     extractedText = await extractTextFromBuffer(
       file.buffer,

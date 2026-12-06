@@ -203,7 +203,7 @@ export async function analyzeLearnerSkillGaps(
   const cacheKey = `${userId}:${role.id}:${gapHash}`;
   const cached = summaryCache.get(cacheKey);
 
-  let aiSummary = '';
+  let aiSummary: string;
   if (cached && Date.now() - cached.cachedAt < SUMMARY_CACHE_TTL_MS) {
     aiSummary = cached.summary;
   } else {
@@ -222,7 +222,7 @@ Provide a concise, encouraging 2-3 sentence strategic summary and highlight whic
 
       // Cache the result for subsequent instant loads
       summaryCache.set(cacheKey, { summary: aiSummary, cachedAt: Date.now() });
-    } catch (err) {
+    } catch {
       // Fallback template summary on timeout or API unavailability
       aiSummary = getFallbackSkillSummary(role.title, overallReadinessScore, gaps);
     }

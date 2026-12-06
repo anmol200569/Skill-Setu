@@ -55,7 +55,7 @@ export async function extractTextFromBuffer(
     }
 
     case '.pptx': {
-      let slideTexts: string[] = [];
+      let slideTexts: string[];
       try {
         const zip = new AdmZip(buffer);
         const zipEntries = zip.getEntries();
@@ -71,7 +71,9 @@ export async function extractTextFromBuffer(
           }
         }
       } catch (err: any) {
-        throw new Error(`Failed to read PPTX presentation archive: ${err?.message || 'corrupt or encrypted file'}`);
+        throw new Error(`Failed to read PPTX presentation archive: ${err?.message || 'corrupt or encrypted file'}`, {
+          cause: err
+        });
       }
 
       if (slideTexts.length === 0) {

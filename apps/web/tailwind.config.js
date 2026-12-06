@@ -15,8 +15,13 @@ export default {
           foreground: 'var(--card-foreground)'
         },
         primary: {
-          DEFAULT: '#C2410C', // Burnt orange / terracotta
+          DEFAULT: '#C2410C', // Terracotta
           hover: '#9A3412',
+          foreground: '#FFFFFF'
+        },
+        navy: {
+          DEFAULT: '#1B2A4A', // Deep Navy accent
+          hover: '#13203A',
           foreground: '#FFFFFF'
         },
         secondary: {
@@ -35,8 +40,8 @@ export default {
         }
       },
       fontFamily: {
-        serif: ['Fraunces', 'Georgia', 'serif'],
-        sans: ['"DM Sans"', 'system-ui', 'sans-serif']
+        serif: ['Newsreader', 'Georgia', 'serif'],
+        sans: ['Manrope', 'system-ui', 'sans-serif']
       },
       borderRadius: {
         sm: '6px',
@@ -48,4 +53,4 @@ export default {
     }
   },
   plugins: []
-}
+};

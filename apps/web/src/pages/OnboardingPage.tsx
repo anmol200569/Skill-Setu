@@ -76,9 +76,11 @@ export function OnboardingPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadOptions = useCallback(async () => {
-    setIsLoadingOptions(true);
-    setOptionsError(null);
+  const loadOptions = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoadingOptions(true);
+      setOptionsError(null);
+    }
     try {
       const [rolesData, skillsData] = await Promise.all([
         apiClient<CareerRoleItem[]>('/competency/roles'),
@@ -110,7 +112,7 @@ export function OnboardingPage() {
 
   useEffect(() => {
     if (!shouldRedirectFromOnboarding(authLoading, profile)) {
-      loadOptions();
+      Promise.resolve().then(() => loadOptions(false));
     }
   }, [authLoading, profile, loadOptions]);
 
@@ -317,7 +319,7 @@ export function OnboardingPage() {
                       <AlertCircle className="w-4 h-4" />
                       <span>{optionsError}</span>
                     </div>
-                    <Button type="button" size="sm" variant="outline" onClick={loadOptions}>
+                    <Button type="button" size="sm" variant="outline" onClick={() => loadOptions(true)}>
                       <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
                       Retry
                     </Button>

@@ -22,14 +22,21 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 
 export function LoginPage() {
   const { signInWithEmail, signInWithGoogle } = useAuth();
-  const [showPassword, setShowPassword] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
-
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as any)?.from?.pathname || '/dashboard';
+
+  const [showPassword, setShowPassword] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(() => {
+    const searchParams = new URLSearchParams(location.search);
+    const errorParam =
+      searchParams.get('error_description') ||
+      searchParams.get('error') ||
+      searchParams.get('message');
+    return errorParam ? decodeURIComponent(errorParam.replace(/\+/g, ' ')) : null;
+  });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
 
   const {
     register,
@@ -44,18 +51,6 @@ export function LoginPage() {
       password: ''
     }
   });
-
-  // Extract any OAuth or redirect error from URL parameters
-  useEffect(() => {
-    const searchParams = new URLSearchParams(location.search);
-    const errorParam =
-      searchParams.get('error_description') ||
-      searchParams.get('error') ||
-      searchParams.get('message');
-    if (errorParam) {
-      setAuthError(decodeURIComponent(errorParam.replace(/\+/g, ' ')));
-    }
-  }, [location.search]);
 
   // Reset loading state when navigating back via browser bfcache
   useEffect(() => {
@@ -153,26 +148,25 @@ export function LoginPage() {
               {...register('email')}
             />
 
-            <div className="relative">
-              <Input
-                id="password"
-                type={showPassword ? 'text' : 'password'}
-                label="Password"
-                placeholder="Enter your password"
-                autoComplete="current-password"
-                error={errors.password?.message}
-                {...register('password')}
-              />
-              <button
-                type="button"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-8.5 text-muted-foreground hover:text-foreground p-1 rounded focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
-                tabIndex={0}
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
+            <Input
+              id="password"
+              type={showPassword ? 'text' : 'password'}
+              label="Password"
+              placeholder="Enter your password"
+              autoComplete="current-password"
+              error={errors.password?.message}
+              rightSlot={
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="text-muted-foreground hover:text-foreground p-1 rounded focus:outline-none focus:ring-1 focus:ring-[#C2410C]"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              }
+              {...register('password')}
+            />
 
             <div className="flex items-center justify-between pt-1">
               <Link

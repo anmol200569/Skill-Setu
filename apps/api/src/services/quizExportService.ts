@@ -1,5 +1,4 @@
 import { jsPDF } from 'jspdf';
-import { Quiz, QuizQuestionGenerated } from '@skill-setu/shared';
 
 export function generateQuizPdf(quiz: {
   title: string;

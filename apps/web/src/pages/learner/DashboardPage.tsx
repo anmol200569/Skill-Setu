@@ -35,9 +35,11 @@ export function DashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadDashboard = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+  const loadDashboard = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setError(null);
+    }
     try {
       const data = await apiClient('/analytics/learner');
       setStats(data);
@@ -49,7 +51,7 @@ export function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    loadDashboard();
+    Promise.resolve().then(() => loadDashboard(false));
   }, [loadDashboard]);
 
   if (isLoading) {
@@ -75,7 +77,7 @@ export function DashboardPage() {
           <p className="text-xs text-muted-foreground max-w-md mx-auto">
             {error || 'Could not retrieve your skill analytics.'}
           </p>
-          <Button size="sm" variant="outline" onClick={loadDashboard}>
+          <Button size="sm" variant="outline" onClick={() => loadDashboard(true)}>
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
             Retry
           </Button>

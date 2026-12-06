@@ -25,9 +25,11 @@ export function AdminLearnersPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadLearners = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+  const loadLearners = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setError(null);
+    }
     try {
       const data = await apiClient<LearnerCohortRow[]>('/analytics/admin/learners');
       setLearners(data || []);
@@ -39,7 +41,7 @@ export function AdminLearnersPage() {
   }, []);
 
   useEffect(() => {
-    loadLearners();
+    Promise.resolve().then(() => loadLearners(false));
   }, [loadLearners]);
 
   const filtered = learners.filter((l) => {
@@ -95,7 +97,7 @@ export function AdminLearnersPage() {
             <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
             <h3 className="font-serif text-lg font-bold text-foreground">Unable to Load Learners</h3>
             <p className="text-xs text-muted-foreground">{error}</p>
-            <Button size="sm" variant="outline" onClick={loadLearners}>
+            <Button size="sm" variant="outline" onClick={() => loadLearners(true)}>
               <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
               Retry
             </Button>

@@ -3,7 +3,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { supabase, formatAuthError } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { AlertCircle } from 'lucide-react';
-import { Button } from '../components/ui/Button';
+import { buttonVariants } from '../components/ui/Button';
 
 export function AuthCallbackPage() {
   const navigate = useNavigate();
@@ -94,13 +94,11 @@ export function AuthCallbackPage() {
             <h2 className="text-xl font-serif font-bold text-foreground">Authentication Failed</h2>
             <p className="text-xs text-muted-foreground leading-relaxed">{errorMessage}</p>
             <div className="pt-4 flex flex-col gap-2">
-              <Link to="/login">
-                <Button className="w-full">Return to Sign In</Button>
+              <Link to="/login" className={buttonVariants({ className: 'w-full' })}>
+                Return to Sign In
               </Link>
-              <Link to="/">
-                <Button variant="ghost" className="w-full text-xs">
-                  Back to Homepage
-                </Button>
+              <Link to="/" className={buttonVariants({ variant: 'ghost', className: 'w-full text-xs' })}>
+                Back to Homepage
               </Link>
             </div>
           </>

@@ -79,15 +79,11 @@ export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (openGenerator) {
-      setIsCreateModalOpen(true);
+  const loadQuizzes = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setLoadError(null);
     }
-  }, [openGenerator]);
-
-  const loadQuizzes = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
     try {
       const data = await apiClient<QuizItem[]>('/quizzes');
       setQuizzes(data || []);
@@ -99,7 +95,7 @@ export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean
   }, []);
 
   useEffect(() => {
-    loadQuizzes();
+    Promise.resolve().then(() => loadQuizzes(false));
   }, [loadQuizzes]);
 
   // Active attempt timer
@@ -346,7 +342,7 @@ export function QuizzesPage({ openGenerator = false }: { openGenerator?: boolean
           <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
           <h3 className="font-serif text-lg font-bold text-foreground">Unable to Load Quizzes</h3>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">{loadError}</p>
-          <Button onClick={loadQuizzes} size="sm" variant="outline">
+          <Button onClick={() => loadQuizzes(true)} size="sm" variant="outline">
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
             Retry
           </Button>

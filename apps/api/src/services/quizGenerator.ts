@@ -97,7 +97,7 @@ JSON Output Format Specification:
       }
       console.warn(`Quiz generation attempt ${attempts} failed validation:`, err.message);
       if (attempts >= maxAttempts) {
-        throw new Error(`Failed to generate valid quiz JSON: ${err.message}`);
+        throw new Error(`Failed to generate valid quiz JSON: ${err.message}`, { cause: err });
       }
     }
   }

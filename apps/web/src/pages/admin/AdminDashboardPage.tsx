@@ -23,9 +23,11 @@ export function AdminDashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadAnalytics = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+  const loadAnalytics = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setError(null);
+    }
     try {
       const data = await apiClient('/analytics/admin');
       setAnalytics(data);
@@ -37,7 +39,7 @@ export function AdminDashboardPage() {
   }, []);
 
   useEffect(() => {
-    loadAnalytics();
+    Promise.resolve().then(() => loadAnalytics(false));
   }, [loadAnalytics]);
 
   if (isLoading) {
@@ -60,7 +62,7 @@ export function AdminDashboardPage() {
           <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
           <h2 className="font-serif text-xl font-bold text-foreground">Analytics Unavailable</h2>
           <p className="text-xs text-muted-foreground">{error || 'Could not retrieve organization analytics.'}</p>
-          <Button size="sm" variant="outline" onClick={loadAnalytics}>
+          <Button size="sm" variant="outline" onClick={() => loadAnalytics(true)}>
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
             Retry
           </Button>

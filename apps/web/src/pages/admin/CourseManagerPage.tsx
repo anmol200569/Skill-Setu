@@ -27,9 +27,11 @@ export function CourseManagerPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  const loadCourses = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
+  const loadCourses = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setLoadError(null);
+    }
     try {
       const res = await apiClient<{ data: any[] }>('/courses?limit=100');
       setCourses(res.data || []);
@@ -41,7 +43,7 @@ export function CourseManagerPage() {
   }, []);
 
   useEffect(() => {
-    loadCourses();
+    Promise.resolve().then(() => loadCourses(false));
   }, [loadCourses]);
 
   const handleCreateCourse = async (e: React.FormEvent) => {
@@ -173,7 +175,7 @@ export function CourseManagerPage() {
             <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
             <h3 className="font-serif text-lg font-bold text-foreground">Unable to Load Courses</h3>
             <p className="text-xs text-muted-foreground">{loadError}</p>
-            <Button size="sm" variant="outline" onClick={loadCourses}>
+            <Button size="sm" variant="outline" onClick={() => loadCourses(true)}>
               <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
               Retry
             </Button>

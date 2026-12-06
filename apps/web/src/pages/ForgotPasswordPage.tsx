@@ -4,7 +4,8 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useAuth } from '../context/AuthContext';
-import { Button } from '../components/ui/Button';
+import { isSupabaseConfigured, formatAuthError } from '../lib/supabase';
+import { Button, buttonVariants } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
 
@@ -35,7 +36,7 @@ export function ForgotPasswordPage() {
       await resetPassword(data.email);
       setIsSuccess(true);
     } catch (err: any) {
-      setAuthError(err.message || 'Failed to send password reset email.');
+      setAuthError(formatAuthError(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -60,6 +61,18 @@ export function ForgotPasswordPage() {
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
         <div className="bg-card py-8 px-6 shadow-md border border-border rounded-xl sm:px-10">
+          {!isSupabaseConfigured && (
+            <div className="mb-6 p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <div className="space-y-1">
+                <p className="font-semibold">Supabase Configuration Required</p>
+                <p className="leading-relaxed">
+                  Password reset requires <code className="bg-amber-500/20 px-1 py-0.5 rounded font-mono">VITE_SUPABASE_URL</code> and <code className="bg-amber-500/20 px-1 py-0.5 rounded font-mono">VITE_SUPABASE_ANON_KEY</code>.
+                </p>
+              </div>
+            </div>
+          )}
+
           {isSuccess ? (
             <div className="text-center space-y-4">
               <div className="w-12 h-12 rounded-full bg-green-500/10 text-green-600 flex items-center justify-center mx-auto">
@@ -70,8 +83,8 @@ export function ForgotPasswordPage() {
                 Check your inbox for instructions to set a new password. If you don't receive an email within a few minutes, check your spam folder.
               </p>
               <div className="pt-2">
-                <Link to="/login">
-                  <Button variant="outline" className="w-full">Back to Sign In</Button>
+                <Link to="/login" className={buttonVariants({ variant: 'outline', className: 'w-full' })}>
+                  Back to Sign In
                 </Link>
               </div>
             </div>

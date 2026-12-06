@@ -28,7 +28,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [role, setRole] = useState<UserRole>('learner');
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [profileLoaded, setProfileLoaded] = useState<boolean>(false);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
 
   const fetchBackendUserAndProfile = useCallback(async (): Promise<UserProfile | null> => {
     try {
@@ -48,12 +48,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    let mounted = true;
-
     if (!isSupabaseConfigured) {
-      setIsLoading(false);
       return;
     }
+    let mounted = true;
 
     // Check current active session
     supabase.auth.getSession().then(({ data: { session: currentSession } }) => {

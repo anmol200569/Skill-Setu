@@ -27,9 +27,11 @@ export function CompetencyManagerPage() {
   const [isSavingRole, setIsSavingRole] = useState(false);
   const [confirmDeleteRoleId, setConfirmDeleteRoleId] = useState<string | null>(null);
 
-  const loadCompetencyData = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
+  const loadCompetencyData = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setLoadError(null);
+    }
     try {
       const [r, s, d] = await Promise.all([
         apiClient<any[]>('/competency/roles'),
@@ -47,7 +49,7 @@ export function CompetencyManagerPage() {
   }, []);
 
   useEffect(() => {
-    loadCompetencyData();
+    Promise.resolve().then(() => loadCompetencyData(false));
   }, [loadCompetencyData]);
 
   const toggleSkillSelection = (skillId: string) => {
@@ -162,7 +164,7 @@ export function CompetencyManagerPage() {
             <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
             <h3 className="font-serif text-lg font-bold text-foreground">Unable to Load Competency Data</h3>
             <p className="text-xs text-muted-foreground">{loadError}</p>
-            <Button size="sm" variant="outline" onClick={loadCompetencyData}>
+            <Button size="sm" variant="outline" onClick={() => loadCompetencyData(true)}>
               <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
               Retry
             </Button>

@@ -1,14 +1,37 @@
-import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTranslation } from 'react-i18next';
-import { Button } from '../ui/Button';
-import { Globe, Moon, Sun, LogOut, User as UserIcon, Shield } from 'lucide-react';
+import { Button, buttonVariants } from '../ui/Button';
+import {
+  Globe,
+  Moon,
+  Sun,
+  LogOut,
+  User as UserIcon,
+  Shield,
+  Menu,
+  X,
+  LayoutDashboard,
+  Target,
+  BookOpen,
+  Route,
+  Sparkles,
+  Layers,
+  GraduationCap,
+  Users
+} from 'lucide-react';
+import { cn } from '../../lib/utils';
 
-export function Navbar() {
+interface NavbarProps {
+  mode?: 'learner' | 'admin';
+}
+
+export function Navbar({ mode = 'learner' }: NavbarProps) {
   const { user, role, signOut } = useAuth();
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const toggleLanguage = () => {
     const nextLang = i18n.language === 'en' ? 'hi' : 'en';
@@ -21,40 +44,75 @@ export function Navbar() {
     localStorage.setItem('skill_setu_theme', isDark ? 'dark' : 'light');
   };
 
-  return (
-    <header className="sticky top-0 z-40 w-full border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="max-w-7xl mx-auto flex h-16 items-center justify-between px-4 sm:px-6">
-        {/* Brand */}
-        <Link to="/" className="flex items-center gap-2.5">
-          <img src="/logo.svg" alt="Skill Setu" className="w-8 h-8 rounded-md" />
-          <div className="flex flex-col">
-            <span className="font-serif text-xl font-bold tracking-tight text-foreground">Skill Setu</span>
-            <span className="text-[10px] tracking-wider uppercase font-semibold text-[#C2410C] -mt-1">
-              AI Skill Intelligence
-            </span>
-          </div>
-        </Link>
+  const learnerLinks = [
+    { name: t('nav.dashboard'), to: '/dashboard', icon: LayoutDashboard },
+    { name: t('nav.assessments'), to: '/assessments', icon: Target },
+    { name: t('nav.courses'), to: '/courses', icon: BookOpen },
+    { name: t('nav.learningPath'), to: '/learning-path', icon: Route },
+    { name: t('nav.quizzes'), to: '/quizzes', icon: Sparkles },
+    { name: t('nav.profile'), to: '/profile', icon: UserIcon }
+  ];
 
-        {/* Center Links if logged in */}
+  const adminLinks = [
+    { name: 'Analytics Hub', to: '/admin', icon: LayoutDashboard },
+    ...(role === 'admin'
+      ? [{ name: 'Competency Framework', to: '/admin/competency', icon: Layers }]
+      : []),
+    { name: 'Course Library', to: '/admin/courses', icon: GraduationCap },
+    { name: 'Quiz Management', to: '/admin/quizzes', icon: Sparkles },
+    { name: 'Learner Cohorts', to: '/admin/learners', icon: Users }
+  ];
+
+  const mobileLinks = mode === 'admin' ? adminLinks : learnerLinks;
+
+  return (
+    <header className="sticky top-0 z-40 w-full border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/75">
+      <div className="max-w-7xl mx-auto flex h-16 items-center justify-between px-4 sm:px-6 gap-2">
+        {/* Left: Mobile Hamburger + Brand */}
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileMenuOpen}
+            className="md:hidden p-2 rounded-md border border-border hover:bg-muted text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]"
+          >
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
+
+          <Link to="/" className="flex items-center gap-2 shrink-0">
+            <img src="/logo.svg" alt="Skill Setu" className="w-8 h-8 rounded-md shrink-0" />
+            <div className="flex flex-col">
+              <span className="font-serif text-lg sm:text-xl font-bold tracking-tight text-foreground whitespace-nowrap leading-none">
+                Skill Setu
+              </span>
+              <span className="hidden sm:block text-[10px] tracking-wider uppercase font-semibold text-[#C2410C] mt-0.5 whitespace-nowrap">
+                AI Skill Intelligence
+              </span>
+            </div>
+          </Link>
+        </div>
+
+        {/* Center Links if logged in (desktop) */}
         {user && (
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-            <Link to="/dashboard" className="text-foreground/80 hover:text-[#C2410C] transition-colors">
+          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-5 text-sm font-medium">
+            <Link to="/dashboard" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
               {t('nav.dashboard')}
             </Link>
-            <Link to="/assessments" className="text-foreground/80 hover:text-[#C2410C] transition-colors">
+            <Link to="/assessments" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
               {t('nav.assessments')}
             </Link>
-            <Link to="/courses" className="text-foreground/80 hover:text-[#C2410C] transition-colors">
+            <Link to="/courses" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
               {t('nav.courses')}
             </Link>
-            <Link to="/learning-path" className="text-foreground/80 hover:text-[#C2410C] transition-colors">
+            <Link to="/learning-path" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
               {t('nav.learningPath')}
             </Link>
-            <Link to="/quizzes" className="text-foreground/80 hover:text-[#C2410C] transition-colors">
+            <Link to="/quizzes" className="text-foreground/80 hover:text-[#C2410C] transition-colors whitespace-nowrap">
               {t('nav.quizzes')}
             </Link>
             {(role === 'admin' || role === 'trainer') && (
-              <Link to="/admin" className="text-[#C2410C] font-semibold flex items-center gap-1 hover:underline">
+              <Link to="/admin" className="text-[#C2410C] font-semibold flex items-center gap-1 hover:underline whitespace-nowrap">
                 <Shield className="w-3.5 h-3.5" />
                 {t('nav.admin')}
               </Link>
@@ -63,33 +121,37 @@ export function Navbar() {
         )}
 
         {/* Right Actions */}
-        <div className="flex items-center gap-3">
-          {/* Language Toggle */}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button
+            type="button"
             onClick={toggleLanguage}
             title="Switch Language (English / हिंदी)"
-            className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-md border border-border hover:bg-muted text-foreground transition-colors"
+            aria-label="Switch Language"
+            className="hidden sm:flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-md border border-border hover:bg-muted text-foreground transition-colors whitespace-nowrap"
           >
             <Globe className="w-3.5 h-3.5 text-[#C2410C]" />
             <span>{i18n.language === 'en' ? 'हिन्दी' : 'EN'}</span>
           </button>
 
-          {/* Theme Toggle */}
           <button
+            type="button"
             onClick={toggleTheme}
             title="Toggle Light / Dark mode"
+            aria-label="Toggle Light or Dark mode"
             className="p-2 rounded-md border border-border hover:bg-muted text-foreground transition-colors"
           >
             <Sun className="w-4 h-4 hidden dark:block text-amber-400" />
             <Moon className="w-4 h-4 block dark:hidden text-foreground/80" />
           </button>
 
-          {/* Auth State */}
           {user ? (
             <div className="flex items-center gap-2">
-              <Link to="/profile" className="hidden sm:flex items-center gap-1.5 text-xs text-foreground/80 hover:text-[#C2410C]">
+              <Link
+                to="/profile"
+                className="hidden sm:flex items-center gap-1.5 text-xs text-foreground/80 hover:text-[#C2410C]"
+              >
                 <UserIcon className="w-4 h-4" />
-                <span className="truncate max-w-[120px]">{user.email?.split('@')[0]}</span>
+                <span className="truncate max-w-[110px]">{user.email?.split('@')[0]}</span>
               </Link>
               <Button
                 variant="outline"
@@ -98,28 +160,117 @@ export function Navbar() {
                   await signOut();
                   navigate('/login');
                 }}
-                className="flex items-center gap-1"
+                className="flex items-center gap-1 whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">{t('nav.logout')}</span>
               </Button>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
-              <Link to="/login">
-                <Button variant="ghost" size="sm">
-                  {t('nav.login')}
-                </Button>
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <Link
+                to="/login"
+                className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'whitespace-nowrap px-2.5 sm:px-3' })}
+              >
+                {t('nav.login')}
               </Link>
-              <Link to="/signup">
-                <Button variant="primary" size="sm">
-                  {t('nav.signup')}
-                </Button>
+              <Link
+                to="/signup"
+                className={buttonVariants({ variant: 'primary', size: 'sm', className: 'whitespace-nowrap px-2.5 sm:px-3' })}
+              >
+                {t('nav.signup')}
               </Link>
             </div>
           )}
         </div>
       </div>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="md:hidden border-t border-border bg-card px-4 py-4 space-y-3 shadow-lg">
+          {user ? (
+            <>
+              <nav aria-label="Mobile navigation" className="space-y-1">
+                {mobileLinks.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.to === '/dashboard' || item.to === '/admin'}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
+                        isActive
+                          ? 'bg-[#C2410C]/10 text-[#C2410C] font-semibold'
+                          : 'text-foreground/80 hover:bg-muted'
+                      )
+                    }
+                  >
+                    <item.icon className="w-4 h-4" />
+                    <span>{item.name}</span>
+                  </NavLink>
+                ))}
+              </nav>
+
+              {(role === 'admin' || role === 'trainer') && (
+                <Link
+                  to={mode === 'admin' ? '/dashboard' : '/admin'}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-secondary/40 text-xs font-semibold text-[#C2410C]"
+                >
+                  <Shield className="w-4 h-4" />
+                  <span>{mode === 'admin' ? 'Switch to Learner View' : 'Open Admin Studio'}</span>
+                </Link>
+              )}
+            </>
+          ) : (
+            <nav aria-label="Mobile public navigation" className="space-y-1">
+              <Link
+                to="/"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block px-3 py-2 rounded-lg text-sm font-medium text-foreground hover:bg-muted"
+              >
+                Home
+              </Link>
+              <Link
+                to="/courses"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block px-3 py-2 rounded-lg text-sm font-medium text-foreground hover:bg-muted"
+              >
+                {t('nav.courses')}
+              </Link>
+              <Link
+                to="/login"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block px-3 py-2 rounded-lg text-sm font-medium text-foreground hover:bg-muted"
+              >
+                {t('nav.login')}
+              </Link>
+              <Link
+                to="/signup"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block px-3 py-2 rounded-lg text-sm font-semibold text-[#C2410C] hover:bg-muted"
+              >
+                {t('nav.signup')}
+              </Link>
+            </nav>
+          )}
+
+          <div className="pt-2 border-t border-border flex items-center justify-between">
+            <button
+              type="button"
+              onClick={toggleLanguage}
+              className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-md border border-border hover:bg-muted text-foreground"
+            >
+              <Globe className="w-3.5 h-3.5 text-[#C2410C]" />
+              <span>{i18n.language === 'en' ? 'Switch to हिन्दी' : 'Switch to English'}</span>
+            </button>
+            {user && (
+              <span className="text-xs text-muted-foreground truncate max-w-[160px]">{user.email}</span>
+            )}
+          </div>
+        </div>
+      )}
     </header>
   );
 }

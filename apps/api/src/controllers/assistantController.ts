@@ -61,7 +61,7 @@ ${sanitizedUserMessage}
 Provide your concise response:`;
 
   // 4. Generate completion before saving so failed AI calls don't pollute chat history
-  let assistantReply = '';
+  let assistantReply: string;
   try {
     assistantReply = await generateGeminiCompletion(prompt, systemInstruction, 0.35, {
       maxOutputTokens: 512,

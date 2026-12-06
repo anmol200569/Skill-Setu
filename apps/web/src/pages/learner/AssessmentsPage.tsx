@@ -59,29 +59,6 @@ export function AssessmentsPage() {
   const [assessmentResult, setAssessmentResult] = useState<any | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
-  const loadAssessmentData = useCallback(async () => {
-    setIsLoading(true);
-    setPageError(null);
-    try {
-      const [skillsData, profileData, historyData] = await Promise.all([
-        apiClient<Skill[]>('/competency/skills'),
-        apiClient<any>('/profile'),
-        apiClient<any[]>('/assessment/history')
-      ]);
-      setSkills(skillsData || []);
-      setUserSkills(profileData?.userSkills || []);
-      setHistory(historyData || []);
-    } catch (err: any) {
-      setPageError(err.message || 'Unable to load diagnostic assessments.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadAssessmentData();
-  }, [loadAssessmentData]);
-
   const startAssessment = useCallback(async (skill: Skill) => {
     setActiveSkill(skill);
     setQuestions([]);
@@ -103,24 +80,45 @@ export function AssessmentsPage() {
     }
   }, []);
 
-  // Honor ?skillId=... query param once skills have loaded
-  useEffect(() => {
-    if (!requestedSkillId || skills.length === 0) return;
-    if (handledQuerySkillRef.current === requestedSkillId) return;
-
-    const match = skills.find((s) => s.id === requestedSkillId || s.code === requestedSkillId);
-    if (match) {
-      handledQuerySkillRef.current = requestedSkillId;
-      if (match.domain?.name) {
-        setSelectedDomain(match.domain.name);
-      }
-      if (match.questionCount === undefined || match.questionCount > 0) {
-        startAssessment(match);
-      }
-      // Clear query param after handling so refreshing doesn't force reopen unexpectedly
-      setSearchParams({}, { replace: true });
+  const loadAssessmentData = useCallback(async (showSpinner = true) => {
+    if (showSpinner) {
+      setIsLoading(true);
+      setPageError(null);
     }
-  }, [requestedSkillId, skills, startAssessment, setSearchParams]);
+    try {
+      const [skillsData, profileData, historyData] = await Promise.all([
+        apiClient<Skill[]>('/competency/skills'),
+        apiClient<any>('/profile'),
+        apiClient<any[]>('/assessment/history')
+      ]);
+      const loadedSkills = skillsData || [];
+      setSkills(loadedSkills);
+      setUserSkills(profileData?.userSkills || []);
+      setHistory(historyData || []);
+
+      if (requestedSkillId && handledQuerySkillRef.current !== requestedSkillId) {
+        const match = loadedSkills.find((s) => s.id === requestedSkillId || s.code === requestedSkillId);
+        if (match) {
+          handledQuerySkillRef.current = requestedSkillId;
+          if (match.domain?.name) {
+            setSelectedDomain(match.domain.name);
+          }
+          if (match.questionCount === undefined || match.questionCount > 0) {
+            void startAssessment(match);
+          }
+          setSearchParams({}, { replace: true });
+        }
+      }
+    } catch (err: any) {
+      setPageError(err.message || 'Unable to load diagnostic assessments.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [requestedSkillId, setSearchParams, startAssessment]);
+
+  useEffect(() => {
+    Promise.resolve().then(() => loadAssessmentData(false));
+  }, [loadAssessmentData]);
 
   const toggleOption = (questionId: string, optionId: string, type: string) => {
     setSubmitError(null);
@@ -209,7 +207,7 @@ export function AssessmentsPage() {
             <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
             <h3 className="font-serif text-lg font-bold text-foreground">Failed to Load Assessments</h3>
             <p className="text-xs text-muted-foreground max-w-md mx-auto">{pageError}</p>
-            <Button size="sm" variant="outline" onClick={loadAssessmentData}>
+            <Button size="sm" variant="outline" onClick={() => loadAssessmentData(true)}>
               <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
               Try Again
             </Button>
