@@ -1,9 +1,19 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import request from 'supertest';
+import { createApp } from '../src/app';
+import { prisma } from '../src/lib/prisma';
 import { calculateCourseMatchScore } from '../src/services/recommendationEngine';
+import { clearSummaryCache } from '../src/services/gapAnalysisEngine';
 import { Course, SkillGapItem } from '@skill-setu/shared';
 import { curatedCoursesData, domainsData } from '../prisma/seedData';
 
+const app = createApp();
+
 describe('Course Recommendation Scoring Engine', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    clearSummaryCache();
+  });
   const sampleGaps: SkillGapItem[] = [
     {
       skillId: 'ts-js',
@@ -107,5 +117,80 @@ describe('Course Recommendation Scoring Engine', () => {
         `Expected recommendationEngine to match at least 1 course for skill "${sk.code}" (${sk.name})`
       ).toBeGreaterThan(0);
     }
+  });
+
+  it('filters GET /api/v1/courses/recommendations by optional ?roleId query parameter', async () => {
+    const roleFindSpy = vi.spyOn(prisma.role, 'findUnique').mockResolvedValueOnce({
+      id: 'role-ml-eng',
+      code: 'ml-engineer',
+      title: 'Machine Learning Engineer',
+      description: 'ML systems',
+      industryDemand: 'Critical',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      skillsRequired: [
+        {
+          id: 'req-1',
+          roleId: 'role-ml-eng',
+          skillId: 'skill-python-id',
+          requiredProficiency: 4,
+          priority: 'must_have',
+          weight: 1.5,
+          skill: {
+            id: 'skill-python-id',
+            code: 'python',
+            name: 'Python Programming',
+            description: 'Python',
+            category: 'Technical',
+            domainId: 'dom-1',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            domain: { id: 'dom-1', code: 'prog', name: 'Programming', description: 'Prog', icon: null, createdAt: new Date(), updatedAt: new Date() }
+          }
+        }
+      ]
+    } as any);
+
+    vi.spyOn(prisma.userSkill, 'findMany').mockResolvedValueOnce([] as any);
+    vi.spyOn(prisma.profile, 'findUnique').mockResolvedValueOnce({
+      userId: 'test-learner-uuid',
+      preferredLanguage: 'en',
+      weeklyStudyHours: 10
+    } as any);
+    vi.spyOn(prisma.course, 'findMany').mockResolvedValueOnce([
+      {
+        id: 'course-py',
+        title: 'CS50 Python',
+        provider: 'CS50',
+        destinationUrl: 'https://cs50.harvard.edu/python',
+        skillsCovered: ['python'],
+        difficulty: 'Beginner',
+        estimatedHours: 25,
+        language: 'English',
+        isFree: true,
+        rating: 4.9,
+        ratingSource: 'CS50',
+        description: 'Learn Python',
+        thumbnailUrl: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        courseSkills: [{ skill: { code: 'python' } }]
+      }
+    ] as any);
+
+    const res = await request(app)
+      .get('/api/v1/courses/recommendations?roleId=role-ml-eng&limit=4')
+      .set('Authorization', 'Bearer test-learner-token');
+
+    expect(res.status).toBe(200);
+    expect(roleFindSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'role-ml-eng' }
+      })
+    );
+    expect(res.body.targetRoleId).toBe('role-ml-eng');
+    expect(res.body.targetRoleTitle).toBe('Machine Learning Engineer');
+    expect(res.body.recommendations.length).toBeGreaterThan(0);
+    expect(res.body.recommendations[0].course.id).toBe('course-py');
   });
 });

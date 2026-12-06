@@ -23,7 +23,7 @@ interface CompareRoleModalProps {
   onRoleSwitched?: () => void;
 }
 
-interface MergedSkillDiff {
+export interface MergedSkillDiff {
   skillId: string;
   skillName: string;
   domainName: string;
@@ -33,6 +33,96 @@ interface MergedSkillDiff {
   compareReq: number | null;
   compareGap: number;
   statusLabel: string;
+}
+
+export function computeRoleComparisonDiff(
+  baseAnalysis: SkillGapAnalysisResult | null,
+  compareAnalysis: SkillGapAnalysisResult | null
+): { readinessDiff: number; mergedSkills: MergedSkillDiff[] } {
+  if (!baseAnalysis || !compareAnalysis) {
+    return { readinessDiff: 0, mergedSkills: [] };
+  }
+
+  const skillMap = new Map<string, MergedSkillDiff>();
+
+  for (const g of baseAnalysis.gaps) {
+    skillMap.set(g.skillId, {
+      skillId: g.skillId,
+      skillName: g.skillName,
+      domainName: g.domainName,
+      currentLevel: g.currentLevel,
+      currentReq: g.requiredLevel,
+      currentGap: g.gap,
+      compareReq: null,
+      compareGap: 0,
+      statusLabel: 'Current role only'
+    });
+  }
+  for (const st of baseAnalysis.strengths) {
+    skillMap.set(st.skillId, {
+      skillId: st.skillId,
+      skillName: st.skillName,
+      domainName: '',
+      currentLevel: st.level,
+      currentReq: st.level,
+      currentGap: 0,
+      compareReq: null,
+      compareGap: 0,
+      statusLabel: 'Current role only'
+    });
+  }
+
+  for (const g of compareAnalysis.gaps) {
+    const existing = skillMap.get(g.skillId);
+    if (existing) {
+      existing.compareReq = g.requiredLevel;
+      existing.compareGap = g.gap;
+      existing.domainName = existing.domainName || g.domainName;
+      const delta = Number((g.gap - existing.currentGap).toFixed(2));
+      existing.statusLabel =
+        delta > 0 ? `+${delta} larger gap` : delta < 0 ? `${delta} smaller gap` : 'Same gap';
+    } else {
+      skillMap.set(g.skillId, {
+        skillId: g.skillId,
+        skillName: g.skillName,
+        domainName: g.domainName,
+        currentLevel: g.currentLevel,
+        currentReq: null,
+        currentGap: 0,
+        compareReq: g.requiredLevel,
+        compareGap: g.gap,
+        statusLabel: 'New skill gap'
+      });
+    }
+  }
+
+  for (const st of compareAnalysis.strengths) {
+    const existing = skillMap.get(st.skillId);
+    if (existing) {
+      existing.compareReq = existing.compareReq ?? st.level;
+      existing.compareGap = 0;
+      existing.statusLabel = existing.currentGap > 0 ? 'Met in target' : 'Met in both';
+    } else {
+      skillMap.set(st.skillId, {
+        skillId: st.skillId,
+        skillName: st.skillName,
+        domainName: '',
+        currentLevel: st.level,
+        currentReq: null,
+        currentGap: 0,
+        compareReq: st.level,
+        compareGap: 0,
+        statusLabel: 'Met'
+      });
+    }
+  }
+
+  const mergedSkills = Array.from(skillMap.values()).sort(
+    (a, b) => Math.max(b.compareGap, b.currentGap) - Math.max(a.compareGap, a.currentGap)
+  );
+  const readinessDiff = compareAnalysis.overallReadinessScore - baseAnalysis.overallReadinessScore;
+
+  return { readinessDiff, mergedSkills };
 }
 
 export function CompareRoleModal({
@@ -132,91 +222,7 @@ export function CompareRoleModal({
     }
   };
 
-  // Build merged skill comparison list
-  const mergedSkills: MergedSkillDiff[] = [];
-  if (baseAnalysis && compareAnalysis) {
-    const skillMap = new Map<string, MergedSkillDiff>();
-
-    for (const g of baseAnalysis.gaps) {
-      skillMap.set(g.skillId, {
-        skillId: g.skillId,
-        skillName: g.skillName,
-        domainName: g.domainName,
-        currentLevel: g.currentLevel,
-        currentReq: g.requiredLevel,
-        currentGap: g.gap,
-        compareReq: null,
-        compareGap: 0,
-        statusLabel: 'Current role only'
-      });
-    }
-    for (const st of baseAnalysis.strengths) {
-      skillMap.set(st.skillId, {
-        skillId: st.skillId,
-        skillName: st.skillName,
-        domainName: '',
-        currentLevel: st.level,
-        currentReq: st.level,
-        currentGap: 0,
-        compareReq: null,
-        compareGap: 0,
-        statusLabel: 'Current role only'
-      });
-    }
-
-    for (const g of compareAnalysis.gaps) {
-      const existing = skillMap.get(g.skillId);
-      if (existing) {
-        existing.compareReq = g.requiredLevel;
-        existing.compareGap = g.gap;
-        existing.domainName = existing.domainName || g.domainName;
-        const delta = Number((g.gap - existing.currentGap).toFixed(2));
-        existing.statusLabel =
-          delta > 0 ? `+${delta} larger gap` : delta < 0 ? `${delta} smaller gap` : 'Same gap';
-      } else {
-        skillMap.set(g.skillId, {
-          skillId: g.skillId,
-          skillName: g.skillName,
-          domainName: g.domainName,
-          currentLevel: g.currentLevel,
-          currentReq: null,
-          currentGap: 0,
-          compareReq: g.requiredLevel,
-          compareGap: g.gap,
-          statusLabel: 'New skill gap'
-        });
-      }
-    }
-
-    for (const st of compareAnalysis.strengths) {
-      const existing = skillMap.get(st.skillId);
-      if (existing) {
-        existing.compareReq = existing.compareReq ?? st.level;
-        existing.compareGap = 0;
-        existing.statusLabel = existing.currentGap > 0 ? 'Met in target' : 'Met in both';
-      } else {
-        skillMap.set(st.skillId, {
-          skillId: st.skillId,
-          skillName: st.skillName,
-          domainName: '',
-          currentLevel: st.level,
-          currentReq: null,
-          currentGap: 0,
-          compareReq: st.level,
-          compareGap: 0,
-          statusLabel: 'Met'
-        });
-      }
-    }
-
-    mergedSkills.push(...Array.from(skillMap.values()));
-    mergedSkills.sort((a, b) => Math.max(b.compareGap, b.currentGap) - Math.max(a.compareGap, a.currentGap));
-  }
-
-  const readinessDiff =
-    baseAnalysis && compareAnalysis
-      ? compareAnalysis.overallReadinessScore - baseAnalysis.overallReadinessScore
-      : 0;
+  const { readinessDiff, mergedSkills } = computeRoleComparisonDiff(baseAnalysis, compareAnalysis);
 
   const activeTitle = baseAnalysis?.targetRoleTitle || currentRoleTitle || 'Current Role';
   const isSameRole = Boolean(baseAnalysis && compareAnalysis && baseAnalysis.targetRoleId === compareAnalysis.targetRoleId);

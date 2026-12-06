@@ -6,12 +6,29 @@ import { apiClient } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../lib/utils';
 
-interface SkillSearchItem {
+export interface SkillSearchItem {
   id: string;
   code: string;
   name: string;
   description: string;
   domain?: { name: string };
+}
+
+export function filterMatchingSkills<T extends SkillSearchItem>(
+  skills: T[],
+  query: string,
+  limit?: number
+): T[] {
+  const qLower = query.trim().toLowerCase();
+  if (!qLower) return [];
+  const matches = (skills || []).filter(
+    (s) =>
+      s.name.toLowerCase().includes(qLower) ||
+      s.code.toLowerCase().includes(qLower) ||
+      (s.description || '').toLowerCase().includes(qLower) ||
+      (s.domain?.name || '').toLowerCase().includes(qLower)
+  );
+  return typeof limit === 'number' ? matches.slice(0, limit) : matches;
 }
 
 interface CourseSearchItem {
@@ -97,15 +114,7 @@ export function NavbarSearch({ className, onNavigate }: NavbarSearchProps) {
         ]);
 
         if (cancelled) return;
-        const qLower = trimmed.toLowerCase();
-        const filteredSkills = (skillsRes || [])
-          .filter(
-            (s) =>
-              s.name.toLowerCase().includes(qLower) ||
-              s.code.toLowerCase().includes(qLower) ||
-              (s.domain?.name || '').toLowerCase().includes(qLower)
-          )
-          .slice(0, 4);
+        const filteredSkills = filterMatchingSkills(skillsRes || [], trimmed, 4);
 
         setMatchedSkills(filteredSkills);
         setMatchedCourses(coursesRes?.data || []);

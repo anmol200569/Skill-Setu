@@ -6,6 +6,7 @@ import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Search, Target, BookOpen, Clock, ArrowRight, AlertCircle, RefreshCw } from 'lucide-react';
+import { filterMatchingSkills } from '../components/layout/NavbarSearch';
 
 interface SkillResult {
   id: string;
@@ -55,14 +56,7 @@ export function SearchPage() {
         apiClient<{ data: CourseResult[] }>(`/courses?search=${encodeURIComponent(trimmed)}&limit=50`)
       ]);
 
-      const lower = trimmed.toLowerCase();
-      const matchedSkills = (allSkills || []).filter(
-        (s) =>
-          s.name.toLowerCase().includes(lower) ||
-          s.code.toLowerCase().includes(lower) ||
-          s.description.toLowerCase().includes(lower) ||
-          (s.domain?.name || '').toLowerCase().includes(lower)
-      );
+      const matchedSkills = filterMatchingSkills(allSkills || [], trimmed);
 
       setSkills(matchedSkills);
       setCourses(coursesRes?.data || []);
