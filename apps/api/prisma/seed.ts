@@ -4,14 +4,14 @@ import { seedPracticeQuizzes } from './seed-quizzes';
 
 const prisma = new PrismaClient();
 
-export async function seedDatabase() {
+export async function seedDatabase(client: PrismaClient = prisma) {
   console.log('🌱 Starting Skill Setu database seeding...');
 
   // 1. Seed Domains & Skills
   const skillCodeToIdMap = new Map<string, string>();
 
   for (const domainData of domainsData) {
-    const domain = await prisma.domain.upsert({
+    const domain = await client.domain.upsert({
       where: { code: domainData.code },
       update: {
         name: domainData.name,
@@ -27,7 +27,7 @@ export async function seedDatabase() {
     });
 
     for (const skillData of domainData.skills) {
-      const skill = await prisma.skill.upsert({
+      const skill = await client.skill.upsert({
         where: { code: skillData.code },
         update: {
           name: skillData.name,
@@ -50,7 +50,7 @@ export async function seedDatabase() {
 
   // 2. Seed Roles and Role Skill Requirements
   for (const roleData of rolesData) {
-    const role = await prisma.role.upsert({
+    const role = await client.role.upsert({
       where: { code: roleData.code },
       update: {
         title: roleData.title,
@@ -68,7 +68,7 @@ export async function seedDatabase() {
     for (const req of roleData.requirements) {
       const skillId = skillCodeToIdMap.get(req.skillCode);
       if (skillId) {
-        await prisma.roleSkillRequirement.upsert({
+        await client.roleSkillRequirement.upsert({
           where: {
             roleId_skillId: {
               roleId: role.id,
@@ -93,7 +93,10 @@ export async function seedDatabase() {
   }
   console.log(`✅ Seeded ${rolesData.length} career roles and requirements.`);
 
-  // 3. Seed Curated Courses & Course-Skill relations
+  // 3. Seed Curated Courses & Course-Skill relations (insert missing only; never overwrite existing courses)
+  let coursesCreated = 0;
+  let coursesSkipped = 0;
+
   for (const courseData of curatedCoursesData) {
     const courseId = courseData.title
       .toLowerCase()
@@ -101,75 +104,73 @@ export async function seedDatabase() {
       .replace(/^-|-$/g, '')
       .slice(0, 50);
 
-    const existingCourse = await prisma.course.findFirst({
+    const existingCourse = await client.course.findFirst({
       where: {
         OR: [
           { id: courseId },
           { destinationUrl: courseData.destinationUrl }
         ]
-      }
-    });
-
-    const targetId = existingCourse ? existingCourse.id : courseId;
-
-    const course = await prisma.course.upsert({
-      where: { id: targetId },
-      update: {
-        title: courseData.title,
-        provider: courseData.provider,
-        destinationUrl: courseData.destinationUrl,
-        skillsCovered: courseData.skillsCovered,
-        difficulty: courseData.difficulty,
-        estimatedHours: courseData.estimatedHours,
-        language: courseData.language,
-        isFree: courseData.isFree,
-        rating: courseData.rating,
-        ratingSource: courseData.ratingSource,
-        description: courseData.description
       },
-      create: {
-        id: targetId,
-        title: courseData.title,
-        provider: courseData.provider,
-        destinationUrl: courseData.destinationUrl,
-        skillsCovered: courseData.skillsCovered,
-        difficulty: courseData.difficulty,
-        estimatedHours: courseData.estimatedHours,
-        language: courseData.language,
-        isFree: courseData.isFree,
-        rating: courseData.rating,
-        ratingSource: courseData.ratingSource,
-        description: courseData.description
+      include: {
+        _count: { select: { courseSkills: true } }
       }
     });
 
-    // Map course skills
-    for (const skillCode of courseData.skillsCovered) {
-      const skillId = skillCodeToIdMap.get(skillCode);
-      if (skillId) {
-        await prisma.courseSkill.upsert({
-          where: {
-            courseId_skillId: {
+    const course =
+      existingCourse ??
+      (await client.course.create({
+        data: {
+          id: courseId,
+          title: courseData.title,
+          provider: courseData.provider,
+          destinationUrl: courseData.destinationUrl,
+          skillsCovered: courseData.skillsCovered,
+          difficulty: courseData.difficulty,
+          estimatedHours: courseData.estimatedHours,
+          language: courseData.language,
+          isFree: courseData.isFree,
+          rating: courseData.rating,
+          ratingSource: courseData.ratingSource,
+          description: courseData.description
+        }
+      }));
+
+    if (existingCourse) {
+      coursesSkipped += 1;
+    } else {
+      coursesCreated += 1;
+    }
+
+    // Populate CourseSkill relations for newly inserted courses or existing courses missing join rows
+    if (!existingCourse || existingCourse._count.courseSkills === 0) {
+      for (const skillCode of courseData.skillsCovered) {
+        const skillId = skillCodeToIdMap.get(skillCode);
+        if (skillId) {
+          await client.courseSkill.upsert({
+            where: {
+              courseId_skillId: {
+                courseId: course.id,
+                skillId: skillId
+              }
+            },
+            update: {},
+            create: {
               courseId: course.id,
               skillId: skillId
             }
-          },
-          update: {},
-          create: {
-            courseId: course.id,
-            skillId: skillId
-          }
-        });
+          });
+        }
       }
     }
   }
-  console.log(`✅ Seeded ${curatedCoursesData.length} curated courses.`);
+  console.log(`✅ Curated courses: inserted ${coursesCreated} new, preserved ${coursesSkipped} existing.`);
 
-  // 4. Seed Diagnostic Assessment Questions
+  // 4. Seed Diagnostic Assessment Questions (insert missing only)
+  let questionsCreated = 0;
   for (const q of diagnosticQuestionsData) {
     const skillId = skillCodeToIdMap.get(q.skillCode);
     if (skillId) {
-      const existing = await prisma.assessmentQuestion.findFirst({
+      const existing = await client.assessmentQuestion.findFirst({
         where: {
           skillId: skillId,
           questionText: q.questionText
@@ -177,7 +178,7 @@ export async function seedDatabase() {
       });
 
       if (!existing) {
-        await prisma.assessmentQuestion.create({
+        await client.assessmentQuestion.create({
           data: {
             skillId: skillId,
             questionText: q.questionText,
@@ -188,27 +189,31 @@ export async function seedDatabase() {
             explanation: q.explanation
           }
         });
+        questionsCreated += 1;
       }
     }
   }
-  console.log(`✅ Seeded diagnostic assessment questions.`);
+  console.log(`✅ Diagnostic questions: inserted ${questionsCreated} new (${diagnosticQuestionsData.length} defined).`);
 
-  // 5. Seed Practice Quizzes for all skills
-  const seededQuizCount = await seedPracticeQuizzes(prisma);
-  console.log(`✅ Seeded ${seededQuizCount} practice quizzes across all skills.`);
+  // 5. Seed Practice Quizzes for all skills (insert missing only)
+  const seededQuizCount = await seedPracticeQuizzes(client);
+  console.log(`✅ Practice quizzes: processed ${seededQuizCount} quiz definitions across all skills.`);
 
-  // 6. Bootstrap Initial Administrator if email configured
+  // 6. Bootstrap Initial Administrator only when no admin exists yet (never overwrite existing users)
   const adminEmail = process.env.INITIAL_ADMIN_EMAIL;
   if (adminEmail) {
-    const existingAdmin = await prisma.user.findUnique({
-      where: { email: adminEmail }
-    });
-    if (existingAdmin && existingAdmin.role !== 'admin') {
-      await prisma.user.update({
-        where: { email: adminEmail },
-        data: { role: 'admin' }
+    const adminCount = await client.user.count({ where: { role: 'admin' } });
+    if (adminCount === 0) {
+      const existingAdmin = await client.user.findUnique({
+        where: { email: adminEmail }
       });
-      console.log(`👑 Assigned admin role to bootstrapped administrator: ${adminEmail}`);
+      if (existingAdmin) {
+        await client.user.update({
+          where: { email: adminEmail },
+          data: { role: 'admin' }
+        });
+        console.log(`👑 Assigned initial admin role to bootstrapped administrator: ${adminEmail}`);
+      }
     }
   }
 

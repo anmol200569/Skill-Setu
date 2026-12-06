@@ -111,3 +111,18 @@ export async function seedPracticeQuizzes(prisma: PrismaClient): Promise<number>
 
   return practiceQuizzes.length;
 }
+
+if (require.main === module) {
+  const standalonePrisma = new PrismaClient();
+  seedPracticeQuizzes(standalonePrisma)
+    .then((count) => {
+      console.log(`✅ Standalone practice quiz seed processed ${count} definitions without overwriting existing quizzes.`);
+    })
+    .catch((err) => {
+      console.error('Error during practice quiz seeding:', err);
+      process.exit(1);
+    })
+    .finally(async () => {
+      await standalonePrisma.$disconnect();
+    });
+}
