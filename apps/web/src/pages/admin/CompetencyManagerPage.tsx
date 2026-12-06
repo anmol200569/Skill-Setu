@@ -246,9 +246,9 @@ export function CompetencyManagerPage() {
                       Required Competencies
                     </h4>
                     <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                      {role.skillsRequired?.map((req: any) => (
+                      {role.skillsRequired?.map((req: any, reqIdx: number) => (
                         <div
-                          key={req.id}
+                          key={req.id || `${role.id}-${req.skillId || reqIdx}`}
                           className="p-2.5 rounded-lg border border-border bg-secondary/30 flex items-center justify-between text-xs"
                         >
                           <span className="font-medium text-foreground">{req.skill?.name || 'Skill'}</span>
