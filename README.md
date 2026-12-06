@@ -133,16 +133,22 @@ Copy `.env.example` to `.env` at the repo root (do **not** commit real credentia
 
 5. **Run quality checks:**
    ```bash
-   npm run lint       # ESLint across shared, api, and web
-   npm run typecheck  # TypeScript check across all workspaces
-   npm run test       # Vitest suite (44 API tests + 10 Web tests)
-   npm run build      # Full production build across all workspaces
+   npm run lint          # ESLint across shared, api, and web
+   npm run typecheck     # TypeScript check across all workspaces
+   npm run test          # Vitest suite (53 API tests + 15 Web tests)
+   npm run build         # Full production build across all workspaces
+   npm run verify:links  # Automated Playwright link, route & button audit across all roles
    ```
 
 6. **Route smoke verification (while dev servers are running):**
    ```bash
    node scripts/verify-routes.mjs
    ```
+
+7. **Security, Parity & UX Highlights:**
+   - **Routes & Parity:** Includes `/skill-gaps`, `/roadmap` (alias to `/learning-path`), `/search`, `CompareRoleModal`, and `?roleId=` filtering on `/api/v1/courses/recommendations`.
+   - **Polish & Accessibility:** Global `ErrorBoundary`, lazy-loaded Recharts radar chart, dynamic page titles/meta descriptions, bilingual EN/HI UI (`hi.json`/`en.json` parity-tested), keyboard-accessible dropzones, and empty-state CTAs.
+   - **Cost Protection & Safety:** Per-user minute rate limits and daily caps on AI Mentor (`10/min`, `40/day`) and AI Quiz (`5/min`, `15/day`), strict `.pdf`/`.docx`/`.pptx` client+server upload validation, and restricted production CORS (`CORS_ORIGIN` + `https://turbo-amber-ue8igyf.vercel.app`).
 
 ---
 
